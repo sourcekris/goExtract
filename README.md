@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 49 Formats)
+## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 54 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -60,9 +60,14 @@ goextract formats
 | `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
 | `egg` | ESTsoft EGG (Store, Deflate, BZip2, LZMA; normal & solid) | `.egg` | Content (`EGGA`) |
 | `eri` | ERI Archive (RAO Inc. v5.1 Store, BWT+WFC+Wavelet-Range, Delta & x86 E8/E9) | `.eri` | Content (structural member chain + ERI checksum / wavelet header) |
+| `esp` | Extension Sort Packer (GyikSoft & MikroLab v1.5–v1.92 M0–M3 LZSS+Huffman, M4 Store, REP, `/MM`, `/MM2`) | `.esp` | Content (`ESP>` + version, method & directory offset) |
 | `far` | Maxis / The Sims FAR (v1A, v1B, v3) | `.far` | Content (`FAR!byAZ`) |
 | `gsarc` | NoGate PAK / SEA ARC (Store, RLE90, Squeezed, Crunched 5–8, Squashed 9, Crushed 10, Distilled 11) | `.pak`, `.arc` | Content (`0x1A` + header chain & `0xFE` PAK trailer) |
 | `ha` | HA Archive (CPY, ASC, HSC order-4 PPM) | `.ha` | Content (`HA` + member table validation) |
+| `hap` | Hamarsoft HAP (Harald Feldmann v3.00 Store & Learned order-4 PPM) | `.hap` | Content (`\x913HF` header + `\x8EhJW` member chain) |
+| `hyp` | Hyper Archive (Sawatzki & Nischke v2.5/2.6 ST, HP, NM, QC, MC) | `.hyp` | Content (`0x1A` + method tag & entry chain validation) |
+| `jar` | JARCS Archive (Junichi Uekawa v0.94 Store, Auto, SIXPACK, LZHUF, JUNRLE, JUNRLE-2, JSW003, JSW004A; solid & distributed) | `.jar` | Content (`JARCS\0` + version 3 & header/member validation) |
+| `jrc` | JRchive (JAYAR Systems v1.10 Regular & Concatenated/solid, Store & 9–12-bit LZW) | `.jrc` | Content (`JRchive1*` + size, mode & member chain) |
 | `kgb` | KGB Archiver (PAQ6v2, levels 0–9) | `.kgb`, `.kge` | Content (`KGB_arch -<level>`) |
 | `lbr` | CP/M Library Archive (LUDEF5, CRC-16/XMODEM) | `.lbr` | Content (structural slot 0 + CRC-16) |
 | `lhark` | LHARK / LHA (`-lh0-`, `-lh4-`, `-lh5-`, `-lh6-`, `-lh7-` & LHARK `-lh7-`, levels 0–2) | `.lzh`, `.lha` | Content (LHA checksum + `-lh*-` header validation) |

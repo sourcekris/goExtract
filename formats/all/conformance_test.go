@@ -120,6 +120,36 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			wantFiles:    map[string]string{"0": "ERI"},
 		},
 		{
+			id:           "esp",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAHs11GEC/wE7AMT/RVNQPhYAGwAAAJtfbQt2lZVxonhgS5agkbREn18FSZdmeHsn8Wb7TmOpR45vbgruvvr5QMDFpkCblkTf5omoOwAAAA=="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ESP"},
+		},
+		{
+			id:           "hap",
+			data:         testutil.DecodeGzipBase64(t, "H4sIADV/1WEC/5to7OHGgAB9GV7hzEh8BoU1m1RDQCIGyKKiHo4BAP8fW8c6AAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "HAP"},
+		},
+		{
+			id:           "hyp",
+			data:         testutil.DecodeGzipBase64(t, "H4sIANuB1WEC/5MKDlFjZmBgAGHRLaohLiwMDAqMBh6RAQDLJ+UsGgAAAA=="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "HYP"},
+		},
+		{
+			id:           "jar",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAC6G1WEC//NyDHIOZmBgYGaAgP9AwIAGDBjoA9iBeAKnBRsjkOaZOYMJRMe/U26JYA8AAPisnD+nAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "JARCS"},
+		},
+		{
+			id:           "jrc",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAH6J1WEC//MKSs7ILEs1NJBhYGAIqsm6lsgMZBhw+XkFOQMACEhvSxwAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "JRC"},
+		},
+		{
 			id:           "uc",
 			data:         testutil.DecodeGzipBase64(t, "H4sIAK2d2WEC/wt1NpJKYWBgsDiyiZGBEcgwBuJfBxhOM5xgYDiwod6+4R6Dw8Klr+xuWL1h/P5YYAEDGDCD1R7aqMvFfHF1isKkY9KnbZ8bs6ZW8vSmmvB0PutsMhP+apEWc8x688c5nO0bTSZJsk1lfZ+u4BCKbCEAXwZkzX4AAAA="),
 			originalName: "mystery.bin",
@@ -344,11 +374,11 @@ func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
 		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
 		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
-		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "far",
-		"gsarc", "ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx",
-		"macbinary", "mar", "mdcd", "mw", "nsk", "pak", "pma", "put",
-		"q", "sar", "squeeze", "tsc", "uc", "uue", "xxe", "zar",
-		"zoo",
+		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "esp",
+		"far", "gsarc", "ha", "hap", "hyp", "jar", "jrc", "kgb",
+		"lbr", "lhark", "lzs", "lzw", "lzx", "macbinary", "mar", "mdcd",
+		"mw", "nsk", "pak", "pma", "put", "q", "sar", "squeeze",
+		"tsc", "uc", "uue", "xxe", "zar", "zoo",
 	}
 	all := format.All()
 	if len(all) != len(want) {
