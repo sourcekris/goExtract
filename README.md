@@ -33,11 +33,12 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 40 Formats)
+## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 41 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
 | `acb` | ACB — Associative Coder of Buyanovsky (v2.00c FAST/NORMAL/MAX) | `.acb` | Content (header + verified catalog decode) |
+| `ain` | AIN Archiver (v2.x `/m1`–`/m4` Store & LZ77+Huffman, `/u1`–`/u3` solid blocks) | `.ain` | Content (`0x21` + header XOR checksum & member-index checksum) |
 | `alz` | ESTsoft ALZip (Store, Deflate) | `.alz` | Content (`ALZ\x01`) |
 | `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
 | `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |

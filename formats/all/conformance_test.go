@@ -66,6 +66,12 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			wantFiles:    map[string]string{"0": "ACB" + string(bytes.Repeat([]byte{'A'}, 257))},
 		},
 		{
+			id:           "ain",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAFGh0WEAA1MUYgADRgar/UohmkBWvAgDQ1a4jAqLg64P38ZPDSwNL+b8+c94zUVAqOE2x4mMDomVmz/y/girETt38yWLxs9bZUdP8ce8fqD5zlzhfz0APVvWJFAAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AIN"},
+		},
+		{
 			id:           "uc",
 			data:         testutil.DecodeGzipBase64(t, "H4sIAK2d2WEC/wt1NpJKYWBgsDiyiZGBEcgwBuJfBxhOM5xgYDiwod6+4R6Dw8Klr+xuWL1h/P5YYAEDGDCD1R7aqMvFfHF1isKkY9KnbZ8bs6ZW8vSmmvB0PutsMhP+apEWc8x688c5nO0bTSZJsk1lfZ+u4BCKbCEAXwZkzX4AAAA="),
 			originalName: "mystery.bin",
@@ -288,11 +294,11 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "alz", "applesingle", "arx", "asd", "bsa", "car", "cmz",
-		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "far", "gsarc",
-		"ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx", "macbinary",
-		"mar", "mdcd", "mw", "nsk", "pak", "pma", "put", "q", "sar",
-		"squeeze", "tsc", "uc", "uue", "xxe", "zar", "zoo",
+		"acb", "ain", "alz", "applesingle", "arx", "asd", "bsa", "car",
+		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "far",
+		"gsarc", "ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx",
+		"macbinary", "mar", "mdcd", "mw", "nsk", "pak", "pma", "put",
+		"q", "sar", "squeeze", "tsc", "uc", "uue", "xxe", "zar", "zoo",
 	}
 	all := format.All()
 	if len(all) != len(want) {

@@ -1,6 +1,6 @@
 # Binaries & release artifacts
-goextract
-goextract.exe
+/goextract
+/goextract.exe
 *.exe
 *.test
 *.out
@@ -8,6 +8,7 @@ coverage.txt
 dist/
 *.zip
 *.tar.gz
+checksums.txt
 release_notes.md
 
 # IDE / OS

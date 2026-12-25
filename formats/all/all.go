@@ -4,6 +4,7 @@ package all
 
 import (
 	_ "github.com/sourcekris/goExtract/formats/acb"
+	_ "github.com/sourcekris/goExtract/formats/ain"
 	_ "github.com/sourcekris/goExtract/formats/alz"
 	_ "github.com/sourcekris/goExtract/formats/applesingle"
 	_ "github.com/sourcekris/goExtract/formats/arx"
