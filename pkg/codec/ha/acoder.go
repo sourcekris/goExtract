@@ -1,7 +1,7 @@
 package ha
 
-// acoder implements Harri Hirvola's 16-bit arithmetic decoder from HA (acoder.c).
-type acoder struct {
+// ACoder implements Harri Hirvola's 16-bit arithmetic decoder (HA / ARHANGEL).
+type ACoder struct {
 	data []byte
 	pos  int
 	h    uint16
@@ -10,8 +10,8 @@ type acoder struct {
 	gpat int16
 }
 
-func newACoder(data []byte) *acoder {
-	ac := &acoder{
+func NewACoder(data []byte) *ACoder {
+	ac := &ACoder{
 		data: data,
 		h:    0xffff,
 		l:    0,
@@ -23,7 +23,7 @@ func newACoder(data []byte) *acoder {
 	return ac
 }
 
-func (ac *acoder) getByte() int16 {
+func (ac *ACoder) getByte() int16 {
 	if ac.pos >= len(ac.data) {
 		return -1
 	}
@@ -32,7 +32,7 @@ func (ac *acoder) getByte() int16 {
 	return int16(b)
 }
 
-func (ac *acoder) getBit() uint16 {
+func (ac *ACoder) getBit() uint16 {
 	ac.gpat <<= 1
 	if (ac.gpat & 0xff) == 0 {
 		ac.gpat = ac.getByte()
@@ -46,12 +46,12 @@ func (ac *acoder) getBit() uint16 {
 	return uint16((ac.gpat & 0x100) >> 8)
 }
 
-func (ac *acoder) thresholdVal(tot uint16) uint16 {
+func (ac *ACoder) ThresholdVal(tot uint16) uint16 {
 	r := uint32(ac.h-ac.l) + 1
 	return uint16(((uint32(ac.v-ac.l)+1)*uint32(tot) - 1) / r)
 }
 
-func (ac *acoder) in(low, high, tot uint16) {
+func (ac *ACoder) In(low, high, tot uint16) {
 	r := uint32(ac.h-ac.l) + 1
 	ac.h = uint16(r*uint32(high)/uint32(tot)-1) + ac.l
 	ac.l += uint16(r * uint32(low) / uint32(tot))

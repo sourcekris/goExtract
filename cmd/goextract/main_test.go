@@ -18,12 +18,13 @@ func TestCLIFormats(t *testing.T) {
 		t.Fatalf("formats exit code %d, stderr=%s", code, errOut.String())
 	}
 	for _, id := range []string{
-		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arx",
-		"asd", "bsa", "car", "cmz", "cpz", "crlzh", "cru", "crunch",
-		"dwc", "egg", "far", "gsarc", "ha", "kgb", "lbr", "lhark",
-		"lzs", "lzw", "lzx", "macbinary", "mar", "mdcd", "mw", "nsk",
-		"pak", "pma", "put", "q", "sar", "squeeze", "tsc", "uc",
-		"uue", "xxe", "zar", "zoo",
+		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
+		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "far",
+		"gsarc", "ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx",
+		"macbinary", "mar", "mdcd", "mw", "nsk", "pak", "pma", "put",
+		"q", "sar", "squeeze", "tsc", "uc", "uue", "xxe", "zar",
+		"zoo",
 	} {
 		if !strings.Contains(out.String(), id) {
 			t.Errorf("formats output missing %q:\n%s", id, out.String())

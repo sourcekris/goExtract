@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 44 Formats)
+## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 49 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -44,8 +44,12 @@ goextract formats
 | `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
 | `ar7` | AR7 E-mailable Archive (v1.0–v1.2 3-bank 7-bit ASCII over LHA `-lh0-`/`-lh5-`) | `.ar7` | Content (`,` header line + decoded LHA checksum & method) |
 | `arg` | ARG Archiver (v1.00.001 Store, RLE, Static Huffman) | `.arg` | Content (structural entry chain + Huffman tree + `0x01` EOF) |
+| `arh` | Squash ARH (Dominik Murk v1.21 Store, 4 KiB LZSS, directory trees) | `.arh` | Content (`0A 01 09 "OctSqu" 09 01` header + directory chain) |
+| `arhangel` | ARHANGEL (George Lyapko v1.40 CPY, ASC, HSC order 0–6 PPM + Delta predictors) | `.lg` | Content (`LG` + member header & CRC-32 validation) |
+| `arq` | ARQ Crusher! (DC Micro Development v3.2 Store, Crusher LZHUF) | `.arq` | Content (`67 57 04 01` header + EOF sentinel) |
 | `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |
 | `asd` | ASD Archiver (v0.1.x LZSS & v0.2.0 Adaptive Huffman) | `.asd` | Content (`ASD01`/`ASD02`, + MZ/PE SFX) |
+| `blink` | BLINK Archive (D.T.S. v2.55 CPY, RLE, FIN order-2, LZE LZRW1) | `.bli` | Content (`"Blink by D.T.S.\0"` + version & chunk framing) |
 | `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |
 | `car` | MylesHi! CAR (`-lh0-`, `-lh5-`) | `.car` | Content (CAR header checksum + geometry) |
 | `cmz` | Lotus CMZ (PKWARE DCL Implode) | `.cmz` | Content (`Clay`) |
@@ -55,6 +59,7 @@ goextract formats
 | `crunch` | CP/M Crunch (v1 & v2 LZW + RLE90) | `.zzz`, `.crn` | Content (`76 FE` + header check) |
 | `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
 | `egg` | ESTsoft EGG (Store, Deflate, BZip2, LZMA; normal & solid) | `.egg` | Content (`EGGA`) |
+| `eri` | ERI Archive (RAO Inc. v5.1 Store, BWT+WFC+Wavelet-Range, Delta & x86 E8/E9) | `.eri` | Content (structural member chain + ERI checksum / wavelet header) |
 | `far` | Maxis / The Sims FAR (v1A, v1B, v3) | `.far` | Content (`FAR!byAZ`) |
 | `gsarc` | NoGate PAK / SEA ARC (Store, RLE90, Squeezed, Crunched 5–8, Squashed 9, Crushed 10, Distilled 11) | `.pak`, `.arc` | Content (`0x1A` + header chain & `0xFE` PAK trailer) |
 | `ha` | HA Archive (CPY, ASC, HSC order-4 PPM) | `.ha` | Content (`HA` + member table validation) |

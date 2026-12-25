@@ -3,96 +3,112 @@ package ha
 import "fmt"
 
 const (
-	hscIECLim   = 32
-	hscNECLim   = 5
-	hscNECTLim  = 4
-	hscNECMax   = 10
-	hscMaxCLen  = 4
-	hscNumCon   = 10000
-	hscNumCFB   = 32760
-	hscEscTh    = 3
-	hscMaxTVal  = 8000
-	hscRFMIni   = 4
-	hscHTLen    = 16384
-	hscNil      = 0xffff
-	hscEsc      = 256
+	DefaultHSCMaxOrder = 4
+	DefaultHSCNumCon   = 10000
+
+	hscMaxOrderCap = 6
+	hscIECLim      = 32
+	hscNECLim      = 5
+	hscNECTLim     = 4
+	hscNECMax      = 10
+	hscNumCFB      = 32760
+	hscEscTh       = 3
+	hscMaxTVal     = 8000
+	hscRFMIni      = 4
+	hscHTLen       = 16384
+	hscNil         = 0xffff
+	hscEsc         = 256
 )
 
 type hscDecoder struct {
-	ac      *acoder
-	curcon  [4]byte
-	ht      []uint16
-	hp      []uint16
-	con     [][4]byte
-	cl      []byte
-	cc      []byte
-	ft      []uint16
-	fe      []byte
-	elp     []uint16
-	eln     []uint16
-	elf     uint16
-	ell     uint16
-	rfm     []byte
-	fa      []uint16
-	fc      []byte
-	nb      []uint16
-	fcfbl   uint16
-	nrel    uint16
-	cmask   [256]byte
-	cmstack [256]byte
-	cmsp    int
-	nec     byte
-	iec     [hscMaxCLen + 1]byte
-	usp     uint16
-	cps     [hscMaxCLen + 1]uint16
-	as      [hscMaxCLen + 1]uint16
-	dropcnt int
-	maxclen byte
-	hrt     [hscHTLen]uint16
-	hs      [hscMaxCLen + 1]uint16
-	cslen   int
+	ac        *ACoder
+	curcon    [hscMaxOrderCap]byte
+	ht        []uint16
+	hp        []uint16
+	con       [][hscMaxOrderCap]byte
+	cl        []byte
+	cc        []byte
+	ft        []uint16
+	fe        []byte
+	elp       []uint16
+	eln       []uint16
+	elf       uint16
+	ell       uint16
+	rfm       []byte
+	fa        []uint16
+	fc        []byte
+	nb        []uint16
+	fcfbl     uint16
+	nrel      uint16
+	cmask     [256]byte
+	cmstack   [256]byte
+	cmsp      int
+	nec       byte
+	iec       [hscMaxOrderCap + 1]byte
+	usp       uint16
+	cps       [hscMaxOrderCap + 1]uint16
+	as        [hscMaxOrderCap + 1]uint16
+	dropcnt   int
+	initOrder byte
+	maxclen   byte
+	numCon    uint16
+	hrt       [hscHTLen]uint16
+	hs        [hscMaxOrderCap + 1]uint16
+	cslen     int
 }
 
-func newHSCDecoder(data []byte) *hscDecoder {
+func newHSCDecoder(data []byte, maxOrder int, numCon int) *hscDecoder {
+	if maxOrder < 0 {
+		maxOrder = DefaultHSCMaxOrder
+	}
+	if maxOrder > hscMaxOrderCap {
+		maxOrder = hscMaxOrderCap
+	}
+	if numCon < 1 || numCon >= hscNumCFB {
+		numCon = DefaultHSCNumCon
+	}
+
 	d := &hscDecoder{
-		ac:      newACoder(data),
-		ht:      make([]uint16, hscHTLen),
-		hp:      make([]uint16, hscNumCon),
-		con:     make([][4]byte, hscNumCon),
-		cl:      make([]byte, hscNumCon),
-		cc:      make([]byte, hscNumCon),
-		ft:      make([]uint16, hscNumCon),
-		fe:      make([]byte, hscNumCon),
-		elp:     make([]uint16, hscNumCon),
-		eln:     make([]uint16, hscNumCon),
-		rfm:     make([]byte, hscNumCon),
-		fa:      make([]uint16, hscNumCFB),
-		fc:      make([]byte, hscNumCFB),
-		nb:      make([]uint16, hscNumCFB),
-		maxclen: hscMaxCLen,
-		dropcnt: hscNumCon / 4,
+		ac:        NewACoder(data),
+		ht:        make([]uint16, hscHTLen),
+		hp:        make([]uint16, numCon),
+		con:       make([][hscMaxOrderCap]byte, numCon),
+		cl:        make([]byte, numCon),
+		cc:        make([]byte, numCon),
+		ft:        make([]uint16, numCon),
+		fe:        make([]byte, numCon),
+		elp:       make([]uint16, numCon),
+		eln:       make([]uint16, numCon),
+		rfm:       make([]byte, numCon),
+		fa:        make([]uint16, hscNumCFB),
+		fc:        make([]byte, hscNumCFB),
+		nb:        make([]uint16, hscNumCFB),
+		initOrder: byte(maxOrder),
+		maxclen:   byte(maxOrder),
+		numCon:    uint16(numCon),
+		dropcnt:   numCon / 4,
 	}
 
 	d.iec[0] = hscIECLim >> 1
-	for i := 1; i <= hscMaxCLen; i++ {
+	for i := 1; i <= maxOrder; i++ {
 		d.iec[i] = (hscIECLim >> 1) - 1
 	}
 	for i := 0; i < hscHTLen; i++ {
 		d.ht[i] = hscNil
 	}
-	for i := 0; i < hscNumCon; i++ {
+	for i := 0; i < numCon; i++ {
 		d.eln[i] = uint16(i + 1)
 		d.elp[i] = uint16(i - 1)
 		d.cl[i] = 0xff
 		d.nb[i] = hscNil
 	}
 	d.elf = 0
-	d.ell = hscNumCon - 1
-	for i := hscNumCon; i < hscNumCFB-1; i++ {
+	d.ell = uint16(numCon - 1)
+	for i := numCon; i < hscNumCFB-1; i++ {
 		d.nb[i] = uint16(i + 1)
 	}
 	d.nb[hscNumCFB-1] = hscNil
-	d.fcfbl = hscNumCon
+	d.fcfbl = uint16(numCon)
 
 	var z int64 = 10
 	for i := 0; i < hscHTLen; i++ {
@@ -109,19 +125,13 @@ func newHSCDecoder(data []byte) *hscDecoder {
 	return d
 }
 
-func (d *hscDecoder) hash(s [4]byte, l byte) uint16 {
+func (d *hscDecoder) hash(s [hscMaxOrderCap]byte, l byte) uint16 {
 	var h uint16
 	if l > 0 {
 		h = d.hrt[s[0]]
 	}
-	if l > 1 {
-		h = d.hrt[(uint16(s[1])+h)&(hscHTLen-1)]
-	}
-	if l > 2 {
-		h = d.hrt[(uint16(s[2])+h)&(hscHTLen-1)]
-	}
-	if l > 3 {
-		h = d.hrt[(uint16(s[3])+h)&(hscHTLen-1)]
+	for i := byte(1); i < l; i++ {
+		h = d.hrt[(uint16(s[i])+h)&(hscHTLen-1)]
 	}
 	return h
 }
@@ -130,7 +140,7 @@ func (d *hscDecoder) releaseCFBlocks() {
 	for {
 		for {
 			d.nrel++
-			if d.nrel == hscNumCon {
+			if d.nrel == d.numCon {
 				d.nrel = 0
 			}
 			if d.nb[d.nrel] != hscNil {
@@ -217,10 +227,10 @@ func (d *hscDecoder) makeContext(conlen byte, c byte) uint16 {
 	d.elf = nc
 
 	if d.cl[nc] != 0xff {
-		if d.cl[nc] == hscMaxCLen {
+		if d.initOrder > 0 && d.cl[nc] == d.initOrder {
 			d.dropcnt--
 			if d.dropcnt == 0 {
-				d.maxclen = hscMaxCLen - 1
+				d.maxclen = d.initOrder - 1
 			}
 		}
 		h := d.hash(d.con[nc], d.cl[nc])
@@ -331,17 +341,11 @@ func (d *hscDecoder) findNext() uint16 {
 		for cp := d.ht[k]; cp != hscNil; cp = d.hp[cp] {
 			if int(d.cl[cp]) == i {
 				match := true
-				if i >= 4 && d.curcon[3] != d.con[cp][3] {
-					match = false
-				}
-				if match && i >= 3 && d.curcon[2] != d.con[cp][2] {
-					match = false
-				}
-				if match && i >= 2 && d.curcon[1] != d.con[cp][1] {
-					match = false
-				}
-				if match && i >= 1 && d.curcon[0] != d.con[cp][0] {
-					match = false
+				for j := i - 1; j >= 0; j-- {
+					if d.curcon[j] != d.con[cp][j] {
+						match = false
+						break
+					}
 				}
 				if match {
 					d.cslen = i
@@ -354,16 +358,18 @@ func (d *hscDecoder) findNext() uint16 {
 }
 
 func (d *hscDecoder) findLongest() uint16 {
-	d.hs[1] = d.hrt[d.curcon[0]]
-	d.hs[2] = d.hrt[(uint16(d.curcon[1])+d.hs[1])&(hscHTLen-1)]
-	d.hs[3] = d.hrt[(uint16(d.curcon[2])+d.hs[2])&(hscHTLen-1)]
-	d.hs[4] = d.hrt[(uint16(d.curcon[3])+d.hs[3])&(hscHTLen-1)]
+	if d.initOrder >= 1 {
+		d.hs[1] = d.hrt[d.curcon[0]]
+		for i := byte(2); i <= d.initOrder; i++ {
+			d.hs[i] = d.hrt[(uint16(d.curcon[i-1])+d.hs[i-1])&(hscHTLen-1)]
+		}
+	}
 	d.usp = 0
 	for d.cmsp > 0 {
 		d.cmsp--
 		d.cmask[d.cmstack[d.cmsp]] = 0
 	}
-	d.cslen = hscMaxCLen + 1
+	d.cslen = int(d.initOrder) + 1
 	return d.findNext()
 }
 
@@ -401,7 +407,7 @@ func (d *hscDecoder) decodeFirst(cp uint16) int {
 			sv = 2
 		}
 		tot <<= sv
-		tv := d.ac.thresholdVal(tot+esc) >> sv
+		tv := d.ac.ThresholdVal(tot+esc) >> sv
 		for c != hscNil {
 			if sum+d.fa[c] <= tv {
 				sum += d.fa[c]
@@ -413,7 +419,7 @@ func (d *hscDecoder) decodeFirst(cp uint16) int {
 		}
 		sum <<= sv
 	} else {
-		tv := d.ac.thresholdVal(tot + esc)
+		tv := d.ac.ThresholdVal(tot + esc)
 		for c != hscNil {
 			if sum+d.fa[c] <= tv {
 				sum += d.fa[c]
@@ -427,7 +433,7 @@ func (d *hscDecoder) decodeFirst(cp uint16) int {
 
 	d.usp = 1
 	if c != hscNil {
-		d.ac.in(sum, sum+cf, tot+esc)
+		d.ac.In(sum, sum+cf, tot+esc)
 		if d.ft[cp] == 1 && d.iec[d.cl[cp]] > 0 {
 			d.iec[d.cl[cp]]--
 		}
@@ -440,7 +446,7 @@ func (d *hscDecoder) decodeFirst(cp uint16) int {
 		return outChar
 	}
 
-	d.ac.in(tot, tot+esc, tot+esc)
+	d.ac.In(tot, tot+esc, tot+esc)
 	if d.ft[cp] == 1 && d.iec[d.cl[cp]] < hscIECLim {
 		d.iec[d.cl[cp]]++
 	}
@@ -468,7 +474,7 @@ func (d *hscDecoder) decodeRest(cp uint16) int {
 		}
 	}
 	esc = d.adjEscapeProb(esc, cp)
-	tv := d.ac.thresholdVal(tot + esc)
+	tv := d.ac.ThresholdVal(tot + esc)
 
 	var c uint16 = cp
 	var sum, cf uint16
@@ -485,7 +491,7 @@ func (d *hscDecoder) decodeRest(cp uint16) int {
 	}
 
 	if c != hscNil {
-		d.ac.in(sum, sum+cf, tot+esc)
+		d.ac.In(sum, sum+cf, tot+esc)
 		if d.ft[cp] == 1 && d.iec[d.cl[cp]] > 0 {
 			d.iec[d.cl[cp]]--
 		}
@@ -496,7 +502,7 @@ func (d *hscDecoder) decodeRest(cp uint16) int {
 		return int(d.fc[c])
 	}
 
-	d.ac.in(tot, tot+esc, tot+esc)
+	d.ac.In(tot, tot+esc, tot+esc)
 	if d.ft[cp] == 1 && d.iec[d.cl[cp]] < hscIECLim {
 		d.iec[d.cl[cp]]++
 	}
@@ -517,7 +523,7 @@ func (d *hscDecoder) decodeRest(cp uint16) int {
 
 func (d *hscDecoder) decodeNew() int {
 	tot := uint16(257 - d.cmsp)
-	tv := d.ac.thresholdVal(tot)
+	tv := d.ac.ThresholdVal(tot)
 	var sum uint16
 	var c int
 	for c = 0; c < 256; c++ {
@@ -530,13 +536,15 @@ func (d *hscDecoder) decodeNew() int {
 			break
 		}
 	}
-	d.ac.in(sum, sum+1, tot)
+	d.ac.In(sum, sum+1, tot)
 	return c
 }
 
-// decodeHSC decompresses a HA method-2 (HSC order-4 PPM) stream (ported from unxed/ha hsc.c).
-func decodeHSC(data []byte, expectedLen int64) ([]byte, error) {
-	d := newHSCDecoder(data)
+// DecodeHSC decompresses an HA/ARHANGEL method-2 (HSC finite-context PPM +
+// arithmetic) stream with configurable maxOrder (0..6, default 4) and context
+// table size numCon (1..16000, default 10000).
+func DecodeHSC(data []byte, expectedLen int64, maxOrder int, numCon int) ([]byte, error) {
+	d := newHSCDecoder(data, maxOrder, numCon)
 	out := make([]byte, 0, expectedLen)
 
 	for {
@@ -577,9 +585,9 @@ func decodeHSC(data []byte, expectedLen int64) ([]byte, error) {
 			d.makeContext(ncmax, b)
 		}
 		out = append(out, b)
-		d.curcon[3] = d.curcon[2]
-		d.curcon[2] = d.curcon[1]
-		d.curcon[1] = d.curcon[0]
+		for i := hscMaxOrderCap - 1; i > 0; i-- {
+			d.curcon[i] = d.curcon[i-1]
+		}
 		d.curcon[0] = b
 	}
 

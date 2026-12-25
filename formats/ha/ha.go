@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/codec/ha"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -257,12 +258,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		case methodCPY:
 			raw = cdata
 		case methodASC:
-			raw, err = decodeASC(cdata, it.olen)
+			raw, err = ha.DecodeASC(cdata, it.olen, ha.DefaultASCPosCodes)
 			if err != nil {
 				return fmt.Errorf("ha: asc decode %q: %w", it.name, err)
 			}
 		case methodHSC:
-			raw, err = decodeHSC(cdata, it.olen)
+			raw, err = ha.DecodeHSC(cdata, it.olen, ha.DefaultHSCMaxOrder, ha.DefaultHSCNumCon)
 			if err != nil {
 				return fmt.Errorf("ha: hsc decode %q: %w", it.name, err)
 			}

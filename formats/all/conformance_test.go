@@ -90,6 +90,36 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			wantFiles:    map[string]string{"0": "ARG"},
 		},
 		{
+			id:           "arh",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAMib2WEC/+Ni5PRPLgkuLOVkrCxLLapkyC1iZAADFkM9AyMQg5EbSHACcTenZgijAQMC/A8ODHUM9nAMYvQAAEJjCNlIAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "SQUASHARH"},
+		},
+		{
+			id:           "arhangel",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAC+n0WEAA/NxZ2Rg4GCA4DNye/1uMymHMBgwKDA4Bnk4+rm7+gAA7tqjviIAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ARHANGEL"},
+		},
+		{
+			id:           "arq",
+			data:         testutil.DecodeGzipBase64(t, "H4sIABXV0mEC/0sPZ2E0EmJkMBDZdjmxoZEBCJihODDhhxQjAxMDFDgGBaaDFTMwEFQLAH6cfdFWAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ARQ"},
+		},
+		{
+			id:           "blink",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAOHo0mEC/3PKyczLVkiqVHDRC9EL1mP4z2DAgAQUWIGEcsi7nQysDE4+nn7eABNVH0AwAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "BLINK"},
+		},
+		{
+			id:           "eri",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAB001GEC/zNQQADRbSohzAwMDPJA/MTW6ZVrkCcA7jFaTR8AAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ERI"},
+		},
+		{
 			id:           "uc",
 			data:         testutil.DecodeGzipBase64(t, "H4sIAK2d2WEC/wt1NpJKYWBgsDiyiZGBEcgwBuJfBxhOM5xgYDiwod6+4R6Dw8Klr+xuWL1h/P5YYAEDGDCD1R7aqMvFfHF1isKkY9KnbZ8bs6ZW8vSmmvB0PutsMhP+apEWc8x688c5nO0bTSZJsk1lfZ+u4BCKbCEAXwZkzX4AAAA="),
 			originalName: "mystery.bin",
@@ -312,12 +342,13 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arx",
-		"asd", "bsa", "car", "cmz", "cpz", "crlzh", "cru", "crunch",
-		"dwc", "egg", "far", "gsarc", "ha", "kgb", "lbr", "lhark",
-		"lzs", "lzw", "lzx", "macbinary", "mar", "mdcd", "mw", "nsk",
-		"pak", "pma", "put", "q", "sar", "squeeze", "tsc", "uc",
-		"uue", "xxe", "zar", "zoo",
+		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
+		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "far",
+		"gsarc", "ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx",
+		"macbinary", "mar", "mdcd", "mw", "nsk", "pak", "pma", "put",
+		"q", "sar", "squeeze", "tsc", "uc", "uue", "xxe", "zar",
+		"zoo",
 	}
 	all := format.All()
 	if len(all) != len(want) {

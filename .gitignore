@@ -10,6 +10,8 @@ dist/
 *.tar.gz
 checksums.txt
 release_notes.md
+stderr.txt
+stdout.txt
 
 # IDE / OS
 .DS_Store
