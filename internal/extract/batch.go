@@ -1,0 +1,196 @@
+package extract
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sourcekris/goExtract/internal/identify"
+	"github.com/sourcekris/goExtract/pkg/format"
+)
+
+// BatchOptions controls directory extraction mode (-a / -r / -c).
+type BatchOptions struct {
+	DestDir          string
+	Recursive        bool
+	CreateSubfolders bool
+	ForceFormat      string
+	Overwrite        bool
+	TestOnly         bool
+	Flatten          bool
+	Verbose          bool
+	Quiet            bool
+	Out              io.Writer
+	ErrOut           io.Writer
+}
+
+// BatchSummary aggregates results across a directory extraction run.
+type BatchSummary struct {
+	Processed int
+	Succeeded int
+	Skipped   int
+	Failed    int
+}
+
+// ExtractFile identifies and extracts (or tests) a single archive file.
+func ExtractFile(path string, forceFormat string, opts format.ExtractOptions, out, errOut io.Writer) (identify.Match, Result, error) {
+	if out == nil {
+		out = os.Stdout
+	}
+	if errOut == nil {
+		errOut = os.Stderr
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return identify.Match{}, Result{}, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return identify.Match{}, Result{}, err
+	}
+	if info.IsDir() {
+		return identify.Match{}, Result{}, fmt.Errorf("%s is a directory (use --all to extract archives in a directory)", path)
+	}
+
+	match, err := identify.Identify(f, info.Size(), path, forceFormat)
+	if err != nil {
+		return match, Result{}, err
+	}
+
+	switch match.Kind {
+	case identify.KindSystemPackage:
+		return match, Result{}, fmt.Errorf("%s (%s): unsupported common system package format", path, match.Name)
+	case identify.KindUnsupportedLegacy:
+		return match, Result{}, fmt.Errorf("%s: identified as %s (native extractor not yet implemented)", path, match.Name)
+	case identify.KindUnknown:
+		return match, Result{}, fmt.Errorf("%s: unrecognized archive format", path)
+	}
+
+	opts.OriginalName = filepath.Base(path)
+	sink, err := NewSafeSink(opts, out)
+	if err != nil {
+		return match, Result{}, err
+	}
+
+	if !opts.Quiet {
+		variant := ""
+		if match.Variant != "" {
+			variant = " [" + match.Variant + "]"
+		}
+		action := "Extracting"
+		if opts.TestOnly {
+			action = "Testing"
+		}
+		fmt.Fprintf(out, "%s %s (%s%s, via %s)\n", action, filepath.Base(path), match.Name, variant, match.Source)
+	}
+
+	subSize := info.Size() - match.DataOffset
+	sr := io.NewSectionReader(f, match.DataOffset, subSize)
+	if err := match.Format.Extract(sr, subSize, sink, opts); err != nil {
+		return match, sink.Result, err
+	}
+	return match, sink.Result, nil
+}
+
+// ExtractDir scans srcDir and extracts every recognized archive found.
+func ExtractDir(srcDir string, bopts BatchOptions) (BatchSummary, error) {
+	if bopts.Out == nil {
+		bopts.Out = os.Stdout
+	}
+	if bopts.ErrOut == nil {
+		bopts.ErrOut = os.Stderr
+	}
+
+	destRoot := bopts.DestDir
+	if destRoot == "" {
+		destRoot = "."
+	}
+	absDest, err := filepath.Abs(destRoot)
+	if err != nil {
+		return BatchSummary{}, err
+	}
+
+	absSrc, err := filepath.Abs(srcDir)
+	if err != nil {
+		return BatchSummary{}, err
+	}
+
+	var summary BatchSummary
+	walkFn := func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			if p == absSrc {
+				return nil
+			}
+			// Avoid recursing into the destination directory if it lives inside srcDir.
+			if p == absDest {
+				return filepath.SkipDir
+			}
+			if !bopts.Recursive {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+
+		summary.Processed++
+		targetDir := absDest
+		if bopts.CreateSubfolders {
+			stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+			if stem == "" {
+				stem = filepath.Base(p)
+			}
+			targetDir = filepath.Join(absDest, stem)
+			if !bopts.TestOnly {
+				if _, statErr := os.Stat(targetDir); statErr == nil && !bopts.Overwrite {
+					if !bopts.Quiet {
+						fmt.Fprintf(bopts.Out, "Skipping %s: subfolder %s already exists\n", p, targetDir)
+					}
+					summary.Skipped++
+					return nil
+				}
+				if err := os.MkdirAll(targetDir, 0o755); err != nil {
+					fmt.Fprintf(bopts.ErrOut, "error creating %s: %v\n", targetDir, err)
+					summary.Failed++
+					return nil
+				}
+			}
+		}
+
+		eopts := format.ExtractOptions{
+			DestDir:   targetDir,
+			Overwrite: bopts.Overwrite,
+			TestOnly:  bopts.TestOnly,
+			Flatten:   bopts.Flatten,
+			Verbose:   bopts.Verbose,
+			Quiet:     bopts.Quiet,
+		}
+		match, _, err := ExtractFile(p, bopts.ForceFormat, eopts, bopts.Out, bopts.ErrOut)
+		if err != nil {
+			if match.Kind == identify.KindUnknown {
+				if bopts.Verbose {
+					fmt.Fprintf(bopts.Out, "Skipping unrecognized file: %s\n", p)
+				}
+				summary.Skipped++
+				return nil
+			}
+			fmt.Fprintf(bopts.ErrOut, "%v\n", err)
+			summary.Failed++
+			return nil
+		}
+		summary.Succeeded++
+		return nil
+	}
+
+	if err := filepath.WalkDir(absSrc, walkFn); err != nil {
+		return summary, err
+	}
+	return summary, nil
+}

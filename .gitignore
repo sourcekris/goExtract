@@ -1,0 +1,17 @@
+# Binaries & release artifacts
+goextract
+goextract.exe
+*.exe
+*.test
+*.out
+coverage.txt
+dist/
+*.zip
+*.tar.gz
+release_notes.md
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

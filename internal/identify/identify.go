@@ -1,0 +1,194 @@
+package identify
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sourcekris/goExtract/pkg/format"
+)
+
+// Kind classifies the result of archive identification.
+type Kind string
+
+const (
+	KindNative            Kind = "native"
+	KindSystemPackage     Kind = "system"
+	KindUnsupportedLegacy Kind = "unsupported_legacy"
+	KindUnknown           Kind = "unknown"
+)
+
+// Match holds the outcome of identifying an archive file or stream.
+type Match struct {
+	Kind       Kind              `json:"kind"`
+	Format     format.Format     `json:"-"`
+	ID         string            `json:"id,omitempty"`
+	Name       string            `json:"name,omitempty"`
+	Variant    string            `json:"variant,omitempty"`
+	Confidence format.Confidence `json:"confidence"`
+	Source     string            `json:"source,omitempty"`
+	DataOffset int64             `json:"data_offset,omitempty"`
+}
+
+// Identify inspects an archive stream using a multi-stage, content-first pipeline:
+//  0. Explicit format override (-f/--format)
+//  1. Native registered format probes (checking offset 0 and any MZ/PE SFX overlay)
+//  2. Common system-package magic detection (explicit non-goals)
+//  3. Broad legacy signature fallback via github.com/sourcekris/idarc
+//  4. Extension fallback strictly for headerless registered formats (e.g. mw, lzw)
+func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (Match, error) {
+	if forceFormat != "" {
+		f, ok := format.ByID(forceFormat)
+		if !ok {
+			return Match{Kind: KindUnknown}, fmt.Errorf("unknown format %q (run 'goextract formats' to list supported formats)", forceFormat)
+		}
+		offsets := CandidateOffsets(r, size)
+		for _, off := range offsets {
+			sr := io.NewSectionReader(r, off, size-off)
+			pr := f.Probe(sr, size-off)
+			if pr.Confidence > format.ConfidenceNone {
+				return Match{
+					Kind:       KindNative,
+					Format:     f,
+					ID:         f.ID(),
+					Name:       f.Name(),
+					Variant:    pr.Variant,
+					Confidence: pr.Confidence,
+					Source:     "override",
+					DataOffset: off,
+				}, nil
+			}
+		}
+		return Match{
+			Kind:       KindNative,
+			Format:     f,
+			ID:         f.ID(),
+			Name:       f.Name(),
+			Confidence: format.ConfidenceExtension,
+			Source:     "override",
+			DataOffset: 0,
+		}, nil
+	}
+
+	offsets := CandidateOffsets(r, size)
+
+	// Stage 1: Probe all registered native formats by content (filename-agnostic).
+	var best Match
+	registered := format.All()
+	for _, off := range offsets {
+		subSize := size - off
+		if subSize <= 0 {
+			continue
+		}
+		sr := io.NewSectionReader(r, off, subSize)
+		for _, f := range registered {
+			if f.Headerless() {
+				continue
+			}
+			pr := f.Probe(sr, subSize)
+			if pr.Confidence <= format.ConfidenceNone {
+				continue
+			}
+			// Prefer higher confidence; on tie prefer offset 0 over SFX offset.
+			if pr.Confidence > best.Confidence || (pr.Confidence == best.Confidence && best.Kind != KindNative) {
+				src := "probe"
+				if off > 0 {
+					src = "probe+sfx"
+				}
+				best = Match{
+					Kind:       KindNative,
+					Format:     f,
+					ID:         f.ID(),
+					Name:       f.Name(),
+					Variant:    pr.Variant,
+					Confidence: pr.Confidence,
+					Source:     src,
+					DataOffset: off,
+				}
+			}
+		}
+		if best.Kind == KindNative && best.Confidence >= format.ConfidenceExact {
+			return best, nil
+		}
+	}
+	if best.Kind == KindNative {
+		return best, nil
+	}
+
+	// Stage 2: Common system-package formats (content-first, no extension required).
+	for _, off := range offsets {
+		subSize := size - off
+		if subSize <= 0 {
+			continue
+		}
+		sr := io.NewSectionReader(r, off, subSize)
+		if id, name, ok := detectCommonSystem(sr, subSize); ok {
+			return Match{
+				Kind:       KindSystemPackage,
+				ID:         id,
+				Name:       name,
+				Confidence: format.ConfidenceExact,
+				Source:     "system-magic",
+				DataOffset: off,
+			}, nil
+		}
+	}
+
+	// Stage 3: Broad fallback via sourcekris/idarc (190+ signatures).
+	for _, off := range offsets {
+		if t, name, ok := detectViaIDArc(r, size, filePath, off); ok {
+			kind := KindUnsupportedLegacy
+			if isIDArcSystemType(t) {
+				kind = KindSystemPackage
+			}
+			return Match{
+				Kind:       kind,
+				ID:         strings.ToLower(strings.ReplaceAll(name, " ", "_")),
+				Name:       name,
+				Confidence: format.ConfidenceHeuristic,
+				Source:     "idarc",
+				DataOffset: off,
+			}, nil
+		}
+	}
+
+	// Stage 4: Extension fallback ONLY for headerless native formats (e.g. mw, lzw).
+	if ext := filepath.Ext(filePath); ext != "" {
+		for _, f := range format.ByExtension(ext) {
+			if f.Headerless() {
+				return Match{
+					Kind:       KindNative,
+					Format:     f,
+					ID:         f.ID(),
+					Name:       f.Name(),
+					Confidence: format.ConfidenceExtension,
+					Source:     "extension",
+					DataOffset: 0,
+				}, nil
+			}
+		}
+	}
+
+	return Match{Kind: KindUnknown}, nil
+}
+
+// IdentifyFile opens path and runs the multi-stage Identify pipeline.
+func IdentifyFile(path string, forceFormat string) (Match, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Match{Kind: KindUnknown}, err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return Match{Kind: KindUnknown}, err
+	}
+	if info.IsDir() {
+		return Match{Kind: KindUnknown}, fmt.Errorf("%s is a directory", path)
+	}
+
+	return Identify(f, info.Size(), path, forceFormat)
+}

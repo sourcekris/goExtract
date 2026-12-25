@@ -1,0 +1,87 @@
+# goExtract
+
+Native Go universal archive extractor for legacy archive formats — replacing DOSBox and Wine emulation from [uniextract](https://github.com/sourcekris/uniextract) with self-contained Go format modules and content-first archive identification.
+
+## Building
+
+```bash
+go build -o goextract ./cmd/goextract
+```
+
+## Usage
+
+```bash
+# Identify archive(s) without relying on filename extensions
+goextract identify mystery.bin
+
+# List archive contents
+goextract list archive.mar
+
+# Test decompression and verify checksums in memory
+goextract test archive.asd
+
+# Extract an archive to a destination directory
+goextract extract -d ./out archive.zar
+
+# Force a format for headerless raw streams (e.g., MWSqueeze)
+goextract extract -f mw -d ./out mystery.bin
+
+# Batch-extract a directory recursively into per-archive subfolders
+goextract extract -a -r -c -d ./out ./archives
+
+# Show all registered native formats
+goextract formats
+```
+
+## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 40 Formats)
+
+| ID | Format | Extensions | Detection |
+|---|---|---|---|
+| `acb` | ACB — Associative Coder of Buyanovsky (v2.00c FAST/NORMAL/MAX) | `.acb` | Content (header + verified catalog decode) |
+| `alz` | ESTsoft ALZip (Store, Deflate) | `.alz` | Content (`ALZ\x01`) |
+| `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
+| `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |
+| `asd` | ASD Archiver (v0.1.x LZSS & v0.2.0 Adaptive Huffman) | `.asd` | Content (`ASD01`/`ASD02`, + MZ/PE SFX) |
+| `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |
+| `car` | MylesHi! CAR (`-lh0-`, `-lh5-`) | `.car` | Content (CAR header checksum + geometry) |
+| `cmz` | Lotus CMZ (PKWARE DCL Implode) | `.cmz` | Content (`Clay`) |
+| `cpz` | CP Shrink (PKWARE DCL Implode, Store) | `.cpz` | Content (verified header table CRC-32) |
+| `crlzh` | CP/M CrLZH (v1 & v2 Adaptive LZHUF) | `.yyy` | Content (`76 FD` + header check) |
+| `cru` | PocketWare CRUSH | `.cru` | Content (`CRUSH v*`) |
+| `crunch` | CP/M Crunch (v1 & v2 LZW + RLE90) | `.zzz`, `.crn` | Content (`76 FE` + header check) |
+| `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
+| `egg` | ESTsoft EGG (Store, Deflate, BZip2, LZMA; normal & solid) | `.egg` | Content (`EGGA`) |
+| `far` | Maxis / The Sims FAR (v1A, v1B, v3) | `.far` | Content (`FAR!byAZ`) |
+| `gsarc` | NoGate PAK / SEA ARC (Store, RLE90, Squeezed, Crunched 5–8, Squashed 9, Crushed 10, Distilled 11) | `.pak`, `.arc` | Content (`0x1A` + header chain & `0xFE` PAK trailer) |
+| `ha` | HA Archive (CPY, ASC, HSC order-4 PPM) | `.ha` | Content (`HA` + member table validation) |
+| `kgb` | KGB Archiver (PAQ6v2, levels 0–9) | `.kgb`, `.kge` | Content (`KGB_arch -<level>`) |
+| `lbr` | CP/M Library Archive (LUDEF5, CRC-16/XMODEM) | `.lbr` | Content (structural slot 0 + CRC-16) |
+| `lhark` | LHARK / LHA (`-lh0-`, `-lh4-`, `-lh5-`, `-lh6-`, `-lh7-` & LHARK `-lh7-`, levels 0–2) | `.lzh`, `.lha` | Content (LHA checksum + `-lh*-` header validation) |
+| `lzs` | LArc (`-lz4-`, `-lz5-`) | `.lzs` | Content (LHA checksum + `-lz4-`/`-lz5-`) |
+| `lzw` | LZWCOM (12-bit mid-square hashed LZW) | `.lzw` | Extension / `-f lzw` (headerless) |
+| `lzx` | Amiga LZX (Store & LZX method 2, solid blocks) | `.lzx` | Content (`LZX` + header CRC-32) |
+| `macbinary` | MacBinary (I / II / III) | `.bin`, `.macbin` | Content (128B header + `mBIN` / CRC-16) |
+| `mar` | Melting Pot Archiver (Store, LZH, BWT, PPM + Delta) | `.mar` | Content (`MAr0`) |
+| `mdcd` | MDCD Archive (Store, LZW/LZD, CRC-16/XMODEM) | `.md`, `.mdcd` | Content (`MDmd`) |
+| `mw` | MWSqueeze (Daniel Bernstein Miller-Wegman) | `.mw` | Extension / `-f mw` (headerless) |
+| `nsk` | NaShrinK (PKWARE DCL Implode) | `.nsk` | Content (`NSK`) |
+| `pak` | Quake / idTech PAK | `.pak` | Content (`PACK` + table validation) |
+| `pma` | PMarc (`-pm0-`, `-pm1-`, `-pm2-`) | `.pma` | Content (LHA checksum + `-pm*-`) |
+| `put` | MicroFox PUT (`-lZ0-`, `-lZ1-`, `-lZ5-`) | `.put` | Content (LHA checksum + `-lZ*-`) |
+| `q` | Quantum Archive (LZ77 + 7-model Arithmetic) | `.q` | Content (`DS` + header validation) |
+| `sar` | SAR Archive (` LH0 `, ` LH5 `) | `.sar` | Content (LHA checksum + ` LH*-`) |
+| `squeeze` | CP/M Squeeze & Squeeze v2 (Huffman + RLE90) | `.sq`, `.sq2`, `.qqq`, `.zsq` | Content (`76 FF` / `FA FF` + tree check) |
+| `tsc` | TSComp (PKWARE DCL Implode) | `.tsc` | Content (`65 5D 13 8C 08 01`) |
+| `uc` | UltraCompressor II (Ultra LZ77/Huffman, Delta, SuperMaster & Masters) | `.uc`, `.uc2` | Content (`UC2\x1a` + length checksum & CDir) |
+| `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
+| `xxe` | XXencode | `.xxe`, `.xxenc`, `.xx` | Content (`begin <mode>` + XX alphabet check) |
+| `zar` | Zip-Archiv (PKWARE DCL Implode) | `.zar` | Content (EOF `PT&` trailer + dir validation) |
+| `zoo` | ZOO Archive (Store, LZD, LH5, Type 1 & 2) | `.zoo` | Content (`0xFDC4A7DC` @ offset 20) |
+
+Common system-package formats (ZIP, GZIP, TAR, BZip2, XZ, 7z, RAR, Zstd, LZ4, CAB, etc.) are intentionally out of scope for native re-implementation; `goextract` identifies them by content and reports `unsupported common system package format`.
+
+## Adding a New Format
+
+1. Create `formats/<id>/<id>.go` implementing `format.Format` and registering via `func init() { format.Register(&Format{}) }`.
+2. Add a single blank import line `_ "github.com/sourcekris/goExtract/formats/<id>"` in `formats/all/all.go`.
+3. Add a test fixture and wire it into `internal/testutil` conformance tests.

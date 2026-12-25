@@ -1,0 +1,587 @@
+package ha
+
+import "fmt"
+
+const (
+	hscIECLim   = 32
+	hscNECLim   = 5
+	hscNECTLim  = 4
+	hscNECMax   = 10
+	hscMaxCLen  = 4
+	hscNumCon   = 10000
+	hscNumCFB   = 32760
+	hscEscTh    = 3
+	hscMaxTVal  = 8000
+	hscRFMIni   = 4
+	hscHTLen    = 16384
+	hscNil      = 0xffff
+	hscEsc      = 256
+)
+
+type hscDecoder struct {
+	ac      *acoder
+	curcon  [4]byte
+	ht      []uint16
+	hp      []uint16
+	con     [][4]byte
+	cl      []byte
+	cc      []byte
+	ft      []uint16
+	fe      []byte
+	elp     []uint16
+	eln     []uint16
+	elf     uint16
+	ell     uint16
+	rfm     []byte
+	fa      []uint16
+	fc      []byte
+	nb      []uint16
+	fcfbl   uint16
+	nrel    uint16
+	cmask   [256]byte
+	cmstack [256]byte
+	cmsp    int
+	nec     byte
+	iec     [hscMaxCLen + 1]byte
+	usp     uint16
+	cps     [hscMaxCLen + 1]uint16
+	as      [hscMaxCLen + 1]uint16
+	dropcnt int
+	maxclen byte
+	hrt     [hscHTLen]uint16
+	hs      [hscMaxCLen + 1]uint16
+	cslen   int
+}
+
+func newHSCDecoder(data []byte) *hscDecoder {
+	d := &hscDecoder{
+		ac:      newACoder(data),
+		ht:      make([]uint16, hscHTLen),
+		hp:      make([]uint16, hscNumCon),
+		con:     make([][4]byte, hscNumCon),
+		cl:      make([]byte, hscNumCon),
+		cc:      make([]byte, hscNumCon),
+		ft:      make([]uint16, hscNumCon),
+		fe:      make([]byte, hscNumCon),
+		elp:     make([]uint16, hscNumCon),
+		eln:     make([]uint16, hscNumCon),
+		rfm:     make([]byte, hscNumCon),
+		fa:      make([]uint16, hscNumCFB),
+		fc:      make([]byte, hscNumCFB),
+		nb:      make([]uint16, hscNumCFB),
+		maxclen: hscMaxCLen,
+		dropcnt: hscNumCon / 4,
+	}
+
+	d.iec[0] = hscIECLim >> 1
+	for i := 1; i <= hscMaxCLen; i++ {
+		d.iec[i] = (hscIECLim >> 1) - 1
+	}
+	for i := 0; i < hscHTLen; i++ {
+		d.ht[i] = hscNil
+	}
+	for i := 0; i < hscNumCon; i++ {
+		d.eln[i] = uint16(i + 1)
+		d.elp[i] = uint16(i - 1)
+		d.cl[i] = 0xff
+		d.nb[i] = hscNil
+	}
+	d.elf = 0
+	d.ell = hscNumCon - 1
+	for i := hscNumCon; i < hscNumCFB-1; i++ {
+		d.nb[i] = uint16(i + 1)
+	}
+	d.nb[hscNumCFB-1] = hscNil
+	d.fcfbl = hscNumCon
+
+	var z int64 = 10
+	for i := 0; i < hscHTLen; i++ {
+		h := z / (2147483647 / 16807)
+		l := z % (2147483647 / 16807)
+		t := 16807*l - (2147483647%16807)*h
+		if t > 0 {
+			z = t
+		} else {
+			z = t + 2147483647
+		}
+		d.hrt[i] = uint16(z) & (hscHTLen - 1)
+	}
+	return d
+}
+
+func (d *hscDecoder) hash(s [4]byte, l byte) uint16 {
+	var h uint16
+	if l > 0 {
+		h = d.hrt[s[0]]
+	}
+	if l > 1 {
+		h = d.hrt[(uint16(s[1])+h)&(hscHTLen-1)]
+	}
+	if l > 2 {
+		h = d.hrt[(uint16(s[2])+h)&(hscHTLen-1)]
+	}
+	if l > 3 {
+		h = d.hrt[(uint16(s[3])+h)&(hscHTLen-1)]
+	}
+	return h
+}
+
+func (d *hscDecoder) releaseCFBlocks() {
+	for {
+		for {
+			d.nrel++
+			if d.nrel == hscNumCon {
+				d.nrel = 0
+			}
+			if d.nb[d.nrel] != hscNil {
+				break
+			}
+		}
+		inUse := false
+		for i := uint16(0); i <= d.usp; i++ {
+			if (d.cps[i] & 0x7fff) == d.nrel {
+				inUse = true
+				break
+			}
+		}
+		if !inUse {
+			break
+		}
+	}
+
+	minFreq := d.fa[d.nrel]
+	for i := d.nb[d.nrel]; i != hscNil; i = d.nb[i] {
+		if d.fa[i] < minFreq {
+			minFreq = d.fa[i]
+		}
+	}
+	minFreq++
+
+	if d.fa[d.nrel] < minFreq {
+		i := d.nb[d.nrel]
+		for d.fa[i] < minFreq && d.nb[i] != hscNil {
+			i = d.nb[i]
+		}
+		d.fa[d.nrel] = d.fa[i]
+		d.fc[d.nrel] = d.fc[i]
+		j := d.nb[i]
+		d.nb[i] = d.fcfbl
+		d.fcfbl = d.nb[d.nrel]
+		d.nb[d.nrel] = j
+		if j == hscNil {
+			d.cc[d.nrel] = 0
+			d.ft[d.nrel] = d.fa[d.nrel]
+			if d.ft[d.nrel] < hscEscTh {
+				d.fe[d.nrel] = 1
+			} else {
+				d.fe[d.nrel] = 0
+			}
+			return
+		}
+	}
+
+	d.fa[d.nrel] /= minFreq
+	d.ft[d.nrel] = d.fa[d.nrel]
+	if d.ft[d.nrel] < hscEscTh {
+		d.fe[d.nrel] = 1
+	} else {
+		d.fe[d.nrel] = 0
+	}
+	d.cc[d.nrel] = 0
+
+	j := d.nrel
+	for i := d.nb[j]; i != hscNil; {
+		if d.fa[i] < minFreq {
+			d.nb[j] = d.nb[i]
+			d.nb[i] = d.fcfbl
+			d.fcfbl = i
+			i = d.nb[j]
+		} else {
+			d.cc[d.nrel]++
+			d.fa[i] /= minFreq
+			d.ft[d.nrel] += d.fa[i]
+			if d.fa[i] < hscEscTh {
+				d.fe[d.nrel]++
+			}
+			j = i
+			i = d.nb[i]
+		}
+	}
+}
+
+func (d *hscDecoder) makeContext(conlen byte, c byte) uint16 {
+	nc := d.ell
+	d.ell = d.elp[nc]
+	d.elp[d.elf] = nc
+	d.eln[nc] = d.elf
+	d.elf = nc
+
+	if d.cl[nc] != 0xff {
+		if d.cl[nc] == hscMaxCLen {
+			d.dropcnt--
+			if d.dropcnt == 0 {
+				d.maxclen = hscMaxCLen - 1
+			}
+		}
+		h := d.hash(d.con[nc], d.cl[nc])
+		if d.ht[h] == nc {
+			d.ht[h] = d.hp[nc]
+		} else {
+			p := d.ht[h]
+			for d.hp[p] != nc {
+				p = d.hp[p]
+			}
+			d.hp[p] = d.hp[nc]
+		}
+		if d.nb[nc] != hscNil {
+			fp := d.nb[nc]
+			for d.nb[fp] != hscNil {
+				fp = d.nb[fp]
+			}
+			d.nb[fp] = d.fcfbl
+			d.fcfbl = d.nb[nc]
+		}
+	}
+
+	d.nb[nc] = hscNil
+	d.fe[nc] = 1
+	d.ft[nc] = 1
+	d.fa[nc] = 1
+	d.fc[nc] = c
+	d.rfm[nc] = hscRFMIni
+	d.cc[nc] = 0
+	d.cl[nc] = conlen
+	d.con[nc] = d.curcon
+	h := d.hash(d.curcon, conlen)
+	d.hp[nc] = d.ht[h]
+	d.ht[h] = nc
+	return nc
+}
+
+func (d *hscDecoder) elMoveFront(cp uint16) {
+	if cp == d.elf {
+		return
+	}
+	if cp == d.ell {
+		d.ell = d.elp[cp]
+	} else {
+		d.elp[d.eln[cp]] = d.elp[cp]
+		d.eln[d.elp[cp]] = d.eln[cp]
+	}
+	d.elp[d.elf] = cp
+	d.eln[cp] = d.elf
+	d.elf = cp
+}
+
+func (d *hscDecoder) addModel(c byte) {
+	for d.usp != 0 {
+		d.usp--
+		i := d.as[d.usp]
+		cp := d.cps[d.usp]
+		if (cp & 0x8000) != 0 {
+			cp &= 0x7fff
+			if d.fcfbl == hscNil {
+				d.releaseCFBlocks()
+			}
+			d.nb[i] = d.fcfbl
+			i = d.nb[i]
+			d.fcfbl = d.nb[d.fcfbl]
+			d.nb[i] = hscNil
+			d.fa[i] = 1
+			d.fc[i] = c
+			d.cc[cp]++
+			d.fe[cp]++
+		} else {
+			d.fa[i]++
+			if d.fa[i] == hscEscTh {
+				d.fe[cp]--
+			}
+		}
+
+		d.ft[cp]++
+		if (d.fa[i] << 1) < d.ft[cp]/(uint16(d.cc[cp])+1) {
+			d.rfm[cp]--
+		} else if d.rfm[cp] < hscRFMIni {
+			d.rfm[cp]++
+		}
+
+		if d.rfm[cp] == 0 || d.ft[cp] >= hscMaxTVal {
+			d.rfm[cp]++
+			d.fe[cp] = 0
+			d.ft[cp] = 0
+			for idx := cp; idx != hscNil; idx = d.nb[idx] {
+				if d.fa[idx] > 1 {
+					d.fa[idx] >>= 1
+					d.ft[cp] += d.fa[idx]
+					if d.fa[idx] < hscEscTh {
+						d.fe[cp]++
+					}
+				} else {
+					d.ft[cp]++
+					d.fe[cp]++
+				}
+			}
+		}
+	}
+}
+
+func (d *hscDecoder) findNext() uint16 {
+	for i := d.cslen - 1; i >= 0; i-- {
+		k := d.hs[i]
+		for cp := d.ht[k]; cp != hscNil; cp = d.hp[cp] {
+			if int(d.cl[cp]) == i {
+				match := true
+				if i >= 4 && d.curcon[3] != d.con[cp][3] {
+					match = false
+				}
+				if match && i >= 3 && d.curcon[2] != d.con[cp][2] {
+					match = false
+				}
+				if match && i >= 2 && d.curcon[1] != d.con[cp][1] {
+					match = false
+				}
+				if match && i >= 1 && d.curcon[0] != d.con[cp][0] {
+					match = false
+				}
+				if match {
+					d.cslen = i
+					return cp
+				}
+			}
+		}
+	}
+	return hscNil
+}
+
+func (d *hscDecoder) findLongest() uint16 {
+	d.hs[1] = d.hrt[d.curcon[0]]
+	d.hs[2] = d.hrt[(uint16(d.curcon[1])+d.hs[1])&(hscHTLen-1)]
+	d.hs[3] = d.hrt[(uint16(d.curcon[2])+d.hs[2])&(hscHTLen-1)]
+	d.hs[4] = d.hrt[(uint16(d.curcon[3])+d.hs[3])&(hscHTLen-1)]
+	d.usp = 0
+	for d.cmsp > 0 {
+		d.cmsp--
+		d.cmask[d.cmstack[d.cmsp]] = 0
+	}
+	d.cslen = hscMaxCLen + 1
+	return d.findNext()
+}
+
+func (d *hscDecoder) adjEscapeProb(esc uint16, cp uint16) uint16 {
+	if d.ft[cp] == 1 {
+		if d.iec[d.cl[cp]] >= (hscIECLim >> 1) {
+			return 2
+		}
+		return 1
+	}
+	if d.cc[cp] == 255 {
+		return 1
+	}
+	if d.cc[cp] != 0 && ((uint16(d.cc[cp])+1)<<1) >= d.ft[cp] {
+		esc = uint16((int32(esc) * int32((uint16(d.cc[cp])+1)<<1)) / int32(d.ft[cp]))
+		if uint16(d.cc[cp])+1 == d.ft[cp] {
+			esc += (uint16(d.cc[cp]) + 1) >> 1
+		}
+	}
+	if esc == 0 {
+		return 1
+	}
+	return esc
+}
+
+func (d *hscDecoder) decodeFirst(cp uint16) int {
+	esc := d.adjEscapeProb(uint16(d.fe[cp]), cp)
+	tot := d.ft[cp]
+	var c uint16 = cp
+	var sum, cf uint16
+
+	if d.nec >= hscNECLim {
+		var sv uint = 1
+		if tot <= hscNECTLim && d.nec == hscNECMax {
+			sv = 2
+		}
+		tot <<= sv
+		tv := d.ac.thresholdVal(tot+esc) >> sv
+		for c != hscNil {
+			if sum+d.fa[c] <= tv {
+				sum += d.fa[c]
+			} else {
+				cf = d.fa[c] << sv
+				break
+			}
+			c = d.nb[c]
+		}
+		sum <<= sv
+	} else {
+		tv := d.ac.thresholdVal(tot + esc)
+		for c != hscNil {
+			if sum+d.fa[c] <= tv {
+				sum += d.fa[c]
+			} else {
+				cf = d.fa[c]
+				break
+			}
+			c = d.nb[c]
+		}
+	}
+
+	d.usp = 1
+	if c != hscNil {
+		d.ac.in(sum, sum+cf, tot+esc)
+		if d.ft[cp] == 1 && d.iec[d.cl[cp]] > 0 {
+			d.iec[d.cl[cp]]--
+		}
+		d.as[0] = c
+		d.cps[0] = cp
+		outChar := int(d.fc[c])
+		if d.nec < hscNECMax {
+			d.nec++
+		}
+		return outChar
+	}
+
+	d.ac.in(tot, tot+esc, tot+esc)
+	if d.ft[cp] == 1 && d.iec[d.cl[cp]] < hscIECLim {
+		d.iec[d.cl[cp]]++
+	}
+	var lastIdx uint16
+	for i := cp; i != hscNil; i = d.nb[i] {
+		lastIdx = i
+		d.cmstack[d.cmsp] = d.fc[i]
+		d.cmsp++
+		d.cmask[d.fc[i]] = 1
+	}
+	d.cps[0] = 0x8000 | cp
+	d.as[0] = lastIdx
+	d.nec = 0
+	return hscEsc
+}
+
+func (d *hscDecoder) decodeRest(cp uint16) int {
+	var esc, tot uint16
+	for i := cp; i != hscNil; i = d.nb[i] {
+		if d.cmask[d.fc[i]] == 0 {
+			tot += d.fa[i]
+			if d.fa[i] < hscEscTh {
+				esc++
+			}
+		}
+	}
+	esc = d.adjEscapeProb(esc, cp)
+	tv := d.ac.thresholdVal(tot + esc)
+
+	var c uint16 = cp
+	var sum, cf uint16
+	for c != hscNil {
+		if d.cmask[d.fc[c]] == 0 {
+			if sum+d.fa[c] <= tv {
+				sum += d.fa[c]
+			} else {
+				cf = d.fa[c]
+				break
+			}
+		}
+		c = d.nb[c]
+	}
+
+	if c != hscNil {
+		d.ac.in(sum, sum+cf, tot+esc)
+		if d.ft[cp] == 1 && d.iec[d.cl[cp]] > 0 {
+			d.iec[d.cl[cp]]--
+		}
+		d.as[d.usp] = c
+		d.cps[d.usp] = cp
+		d.usp++
+		d.nec++
+		return int(d.fc[c])
+	}
+
+	d.ac.in(tot, tot+esc, tot+esc)
+	if d.ft[cp] == 1 && d.iec[d.cl[cp]] < hscIECLim {
+		d.iec[d.cl[cp]]++
+	}
+	var lastIdx uint16
+	for i := cp; i != hscNil; i = d.nb[i] {
+		lastIdx = i
+		if d.cmask[d.fc[i]] == 0 {
+			d.cmstack[d.cmsp] = d.fc[i]
+			d.cmsp++
+			d.cmask[d.fc[i]] = 1
+		}
+	}
+	d.cps[d.usp] = 0x8000 | cp
+	d.as[d.usp] = lastIdx
+	d.usp++
+	return hscEsc
+}
+
+func (d *hscDecoder) decodeNew() int {
+	tot := uint16(257 - d.cmsp)
+	tv := d.ac.thresholdVal(tot)
+	var sum uint16
+	var c int
+	for c = 0; c < 256; c++ {
+		if d.cmask[c] != 0 {
+			continue
+		}
+		if sum+1 <= tv {
+			sum++
+		} else {
+			break
+		}
+	}
+	d.ac.in(sum, sum+1, tot)
+	return c
+}
+
+// decodeHSC decompresses a HA method-2 (HSC order-4 PPM) stream (ported from unxed/ha hsc.c).
+func decodeHSC(data []byte, expectedLen int64) ([]byte, error) {
+	d := newHSCDecoder(data)
+	out := make([]byte, 0, expectedLen)
+
+	for {
+		if expectedLen >= 0 && int64(len(out)) > expectedLen+1024 {
+			return nil, fmt.Errorf("hsc: output exceeded expected length %d", expectedLen)
+		}
+		cp := d.findLongest()
+		var ncmin byte
+		if cp != hscNil {
+			ncmin = d.cl[cp] + 1
+		}
+		ncmax := d.maxclen + 1
+
+		var c int
+		for {
+			if cp == hscNil {
+				c = d.decodeNew()
+				break
+			}
+			if d.cmsp != 0 {
+				c = d.decodeRest(cp)
+			} else {
+				c = d.decodeFirst(cp)
+			}
+			if c != hscEsc {
+				d.elMoveFront(cp)
+				break
+			}
+			cp = d.findNext()
+		}
+		if c == hscEsc {
+			break
+		}
+		b := byte(c)
+		d.addModel(b)
+		for ncmax > ncmin {
+			ncmax--
+			d.makeContext(ncmax, b)
+		}
+		out = append(out, b)
+		d.curcon[3] = d.curcon[2]
+		d.curcon[2] = d.curcon[1]
+		d.curcon[1] = d.curcon[0]
+		d.curcon[0] = b
+	}
+
+	return out, nil
+}
