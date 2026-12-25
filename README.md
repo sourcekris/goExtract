@@ -33,14 +33,17 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 41 Formats)
+## Registered Native Formats (Phases 1, 2, 3A, 3B & 3C — 44 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
 | `acb` | ACB — Associative Coder of Buyanovsky (v2.00c FAST/NORMAL/MAX) | `.acb` | Content (header + verified catalog decode) |
 | `ain` | AIN Archiver (v2.x `/m1`–`/m4` Store & LZ77+Huffman, `/u1`–`/u3` solid blocks) | `.ain` | Content (`0x21` + header XOR checksum & member-index checksum) |
 | `alz` | ESTsoft ALZip (Store, Deflate) | `.alz` | Content (`ALZ\x01`) |
+| `amg` | AMGC / AMG Archive (v2.2 Store, SuperFast `-ms`, Huffman `-mf`/`-ml`/`-mn`/`-mm`, CR→CRLF) | `.amg`, `.oop` | Content (`0x36AD` archive + `0x1C94` entry chain) |
 | `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
+| `ar7` | AR7 E-mailable Archive (v1.0–v1.2 3-bank 7-bit ASCII over LHA `-lh0-`/`-lh5-`) | `.ar7` | Content (`,` header line + decoded LHA checksum & method) |
+| `arg` | ARG Archiver (v1.00.001 Store, RLE, Static Huffman) | `.arg` | Content (structural entry chain + Huffman tree + `0x01` EOF) |
 | `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |
 | `asd` | ASD Archiver (v0.1.x LZSS & v0.2.0 Adaptive Huffman) | `.asd` | Content (`ASD01`/`ASD02`, + MZ/PE SFX) |
 | `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |

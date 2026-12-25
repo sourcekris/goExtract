@@ -72,6 +72,24 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			wantFiles:    map[string]string{"0": "AIN"},
 		},
 		{
+			id:           "amg",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAJJT0WEAA1trpsQAA1NkNIEkMxC7TFYKUWBgcPR1ZzBgQAHMIEEAL2bLuTUAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AMG"},
+		},
+		{
+			id:           "ar7",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAFmj0WEAA9NxDDJXSNXNTczMSUzKSVVILErOyCxLtVIw0EssMuflUrRTqlMMVHJTclIMUQxUVFdUAUMYDYMuiqpAGKIYoFQDZINEUsuiebmA+lV4uQDvA252ZAAAAA=="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AR7"},
+		},
+		{
+			id:           "arg",
+			data:         testutil.DecodeGzipBase64(t, "H4sIADKm0WEAA2MwYEACIUzKIcxAGoQdg9wZAaxjSuEeAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ARG"},
+		},
+		{
 			id:           "uc",
 			data:         testutil.DecodeGzipBase64(t, "H4sIAK2d2WEC/wt1NpJKYWBgsDiyiZGBEcgwBuJfBxhOM5xgYDiwod6+4R6Dw8Klr+xuWL1h/P5YYAEDGDCD1R7aqMvFfHF1isKkY9KnbZ8bs6ZW8vSmmvB0PutsMhP+apEWc8x688c5nO0bTSZJsk1lfZ+u4BCKbCEAXwZkzX4AAAA="),
 			originalName: "mystery.bin",
@@ -294,11 +312,12 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ain", "alz", "applesingle", "arx", "asd", "bsa", "car",
-		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "far",
-		"gsarc", "ha", "kgb", "lbr", "lhark", "lzs", "lzw", "lzx",
-		"macbinary", "mar", "mdcd", "mw", "nsk", "pak", "pma", "put",
-		"q", "sar", "squeeze", "tsc", "uc", "uue", "xxe", "zar", "zoo",
+		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arx",
+		"asd", "bsa", "car", "cmz", "cpz", "crlzh", "cru", "crunch",
+		"dwc", "egg", "far", "gsarc", "ha", "kgb", "lbr", "lhark",
+		"lzs", "lzw", "lzx", "macbinary", "mar", "mdcd", "mw", "nsk",
+		"pak", "pma", "put", "q", "sar", "squeeze", "tsc", "uc",
+		"uue", "xxe", "zar", "zoo",
 	}
 	all := format.All()
 	if len(all) != len(want) {
