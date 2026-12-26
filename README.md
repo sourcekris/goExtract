@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (87 Formats)
+## Registered Native Formats (104 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -52,6 +52,7 @@ goextract formats
 | `arq` | ARQ Crusher! (DC Micro Development v3.2 Store, Crusher LZHUF) | `.arq` | Content (`67 57 04 01` header + EOF sentinel) |
 | `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |
 | `asd` | ASD Archiver (v0.1.x LZSS & v0.2.0 Adaptive Huffman) | `.asd` | Content (`ASD01`/`ASD02`, + MZ/PE SFX) |
+| `big` | Electronic Arts BIG / VIV Archive (`BIGF`, `BIG4`, `BIG2`) | `.big`, `.viv` | Content (`BIGF`/`BIG4`/`BIG2` + header/entry bounds) |
 | `binary2` | Apple II Binary II (Gary B. Little FTN `$E0/$8000` 128B headers, chained files, directories & phantoms) | `.bny`, `.bqy`, `.bxy` | Content (`0A 47 4C` + `02` @ offset 18 & chain bounds) |
 | `binhex` | Macintosh BinHex 4.0 (6-bit ASCII + RLE90 + CRC-16/XMODEM, data & resource forks) | `.hqx` | Content (BinHex banner/colon + verified Header CRC-16) |
 | `blink` | BLINK Archive (D.T.S. v2.55 CPY, RLE, FIN order-2, LZE LZRW1) | `.bli` | Content (`"Blink by D.T.S.\0"` + version & chunk framing) |
@@ -65,14 +66,20 @@ goextract formats
 | `crlzh` | CP/M CrLZH (v1 & v2 Adaptive LZHUF) | `.yyy` | Content (`76 FD` + header check) |
 | `cru` | PocketWare CRUSH | `.cru` | Content (`CRUSH v*`) |
 | `crunch` | CP/M Crunch (v1 & v2 LZW + RLE90) | `.zzz`, `.crn` | Content (`76 FE` + header check) |
+| `diet` | DIET Compressed File (Teddy Matsumoto v1.00–v1.45 data & COM, CRC-16/ARC) | `.diet`, `.dlz` | Content (`B4 4C CD 21 9D 89` / `9D 89 dlz` / COM stubs) |
 | `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
+| `dzip` | Dzip Archive (v2/v3 Store, Zlib, directories, Quake PAK, CRC-32) | `.dz` | Content (`DZ` + version & directory validation) |
+| `edipack` | EDI Install Pack (EDILZSS1, EDILZSS2 & EDI LZSSLib) | `.edi`, `.lz1`, `.lz2` | Content (`EDILZSS1`/`EDILZSS2`) |
 | `egg` | ESTsoft EGG (Store, Deflate, BZip2, LZMA; normal & solid) | `.egg` | Content (`EGGA`) |
 | `eri` | ERI Archive (RAO Inc. v5.1 Store, BWT+WFC+Wavelet-Range, Delta & x86 E8/E9) | `.eri` | Content (structural member chain + ERI checksum / wavelet header) |
 | `esp` | Extension Sort Packer (GyikSoft & MikroLab v1.5–v1.92 M0–M3 LZSS+Huffman, M4 Store, REP, `/MM`, `/MM2`) | `.esp` | Content (`ESP>` + version, method & directory offset) |
 | `far` | Maxis / The Sims FAR (v1A, v1B, v3) | `.far` | Content (`FAR!byAZ`) |
+| `freeze` | Freeze Compressed File (v1 `1F 9E` & v2 `1F 9F` LZSS + Adaptive Huffman) | `.f` | Content (`1F 9E` / `1F 9F` + v2 position table check) |
+| `grp` | Build Engine GRP Archive (Duke Nukem 3D / Blood / Shadow Warrior) | `.grp` | Content (`KenSilverman` + directory table bounds) |
 | `gsarc` | NoGate PAK / SEA ARC (Store, RLE90, Squeezed, Crunched 5–8, Squashed 9, Crushed 10, Distilled 11) | `.pak`, `.arc` | Content (`0x1A` + header chain & `0xFE` PAK trailer) |
 | `ha` | HA Archive (CPY, ASC, HSC order-4 PPM) | `.ha` | Content (`HA` + member table validation) |
 | `hap` | Hamarsoft HAP (Harald Feldmann v3.00 Store & Learned order-4 PPM) | `.hap` | Content (`\x913HF` header + `\x8EhJW` member chain) |
+| `hrx` | Human Readable Archive (HRX text container) | `.hrx` | Content (`<===>` boundary header + archive grammar) |
 | `hyp` | Hyper Archive (Sawatzki & Nischke v2.5/2.6 ST, HP, NM, QC, MC) | `.hyp` | Content (`0x1A` + method tag & entry chain validation) |
 | `imp` | Technelysium IMP Archive (v1.x Store, LZ77, LZ77+Delta, BWT+Range, multi-member) | `.imp` | Content (`IMP\n` + directory & CRC-32 validation) |
 | `isz` | InstallShield Z Archive (v3 `icomp`/`i3comp` Store & PKWARE DCL Implode) | `.z`, `.lib` | Content (`13 5D 65 8C` + directory/file tables) |
@@ -92,17 +99,24 @@ goextract formats
 | `mar` | Melting Pot Archiver (Store, LZH, BWT, PPM + Delta) | `.mar` | Content (`MAr0`) |
 | `mdcd` | MDCD Archive (Store, LZW/LZD, CRC-16/XMODEM) | `.md`, `.mdcd` | Content (`MDmd`) |
 | `micrognosis` | Micrognosis Compression Archiver (v1.0 `-ah0-`, `-hf0-`, `-ari-`, `-lh0-`/`-lh4-`/`-lh5-`) | `.mar` | Content (LHA checksum + `-ah0-`/`-hf0-`/`-ari-` or Stratus header) |
+| `mozmar` | Mozilla Archive (MAR1 update container) | `.mar` | Content (`MAR1` + big-endian index bounds) |
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
+| `mscompress` | Microsoft Compress (SZDD, SZ, KWAJ: Store, XOR, LZSS16/18, LZ+Huffman, MSZIP) | `.ex_`, `.dl_`, `.tx_`, `.kwj` | Content (`SZDD`/`SZ`/`KWAJ` 8-byte signature) |
 | `mw` | MWSqueeze (Daniel Bernstein Miller-Wegman) | `.mw` | Extension / `-f mw` (headerless) |
 | `nsk` | NaShrinK (PKWARE DCL Implode) | `.nsk` | Content (`NSK`) |
 | `nufx` | Apple II NuFX / ShrinkIt (Store, Squeeze, ShrinkIt LZW/1 & LZW/2, 12/16-bit Compress, data/rsrc/disk threads) | `.shk`, `.sdk` | Content (`4E F5 46 E9 6C E5` + master & record CRC-16) |
+| `os2pack` | IBM OS/2 PACK Archive (`A5 96 FE FF`/`FF FF`/`00 14`/`14 0A`, 12-bit LRU LZW) | `.pak`, `.pk2`, `.os2` | Content (`A5 96` + variant signature & member chain) |
+| `pack` | Classic Unix `pack` (left-aligned canonical Huffman) | `.z` | Content (`1F 1E` + verified complete Huffman tree) |
 | `packit` | Macintosh PackIt (Store `"PMag"` & Static Binary Huffman `"PMa4"`, data & resource forks) | `.pit` | Content (`PMag`/`PMa4` + verified Header CRC-16/XMODEM) |
 | `pak` | Quake / idTech PAK | `.pak` | Content (`PACK` + table validation) |
 | `paq` | oPAQue Archive (Dmitry Dvoinikov v1.0 Store & 12-bit leaf-pruning LZW) | `.paq` | Content (`A0 38 2D 27 26 8C B7 BE` + member chain) |
+| `pcshrink` | PC-Install PC-Shrink (v1 & v2 PKWARE DCL Implode) | `.shr` | Content (`0x74` header markers + DCL stream validation) |
 | `pft` | ImagiSOFT PACKER Archive (v2.0 Store & PKWARE DCL Implode) | `.pak`, `.pft` | Content (`PFT` + version & header chain validation) |
 | `pma` | PMarc (`-pm0-`, `-pm1-`, `-pm2-`) | `.pma` | Content (LHA checksum + `-pm*-`) |
 | `put` | MicroFox PUT (`-lZ0-`, `-lZ1-`, `-lZ5-`) | `.put` | Content (LHA checksum + `-lZ*-`) |
 | `q` | Quantum Archive (LZ77 + 7-model Arithmetic) | `.q` | Content (`DS` + header validation) |
+| `qip` | Quarterdeck QIP Archive (v1 `QD` & v2 `QP` PKWARE DCL Implode + CRC-32) | `.qip` | Content (`QP`+index+`QD` or `QD` + DCL validation) |
+| `rarc` | Nintendo GameCube/Wii RARC Archive (big-endian directory tree) | `.rarc`, `.arc` | Content (`RARC` + header/node/entry bounds) |
 | `rax` | RAX — Romanian Archiver eXpert (GeCAD v1.02 Store, fixed & dynamic LZ77+Huffman) | `.rax` | Content (`ULEB\n` + version & member record validation) |
 | `rkv` | RKIVE (Malcolm Taylor v1.92b1 Fast `-mf1`–`-mf3`, Binary `-mb1`–`-mb3`, Text `-mt1`–`-mt3` LZ77+PPM/Arithmetic) | `.rkv` | Content (36B EOF `RK` footer + SHA-1 verification & directory) |
 | `sar` | SAR Archive (` LH0 `, ` LH5 `) | `.sar` | Content (LHA checksum + ` LH*-`) |
@@ -116,14 +130,17 @@ goextract formats
 | `uc` | UltraCompressor II (Ultra LZ77/Huffman, Delta, SuperMaster & Masters) | `.uc`, `.uc2` | Content (`UC2\x1a` + length checksum & CDir) |
 | `uha` | UHARC Archive (Uwe Herklotz v0.6b Store, RLE, LZ78, LZP, ALZ `-m1`–`-m3` + EXE/MM/Fax filters, solid) | `.uha` | Content (`UHA\x06` + header & metadata validation) |
 | `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
+| `wad` | Doom / idTech 1 WAD (`IWAD` & `PWAD`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD` + directory table validation) |
 | `x` | X1 Archive (Stig Valentini v0.95a Store & XLZ 64 KiB LZ77+Huffman, normal & solid) | `.x` | Content (entry header checksum & structural chain) |
 | `xie` | Mercury Soft MSXiE Archive (v1.40 Store & Okumura `-lh5-`) | `.xie` | Content (`MS` + version/method & member chain validation) |
+| `xp3` | KiriKiri / TVP XP3 Archive (v1/v2, raw & zlib index, Store & Zlib segments, Adler-32) | `.xp3` | Content (11-byte XP3 magic + index validation) |
 | `xxe` | XXencode | `.xxe`, `.xxenc`, `.xx` | Content (`begin <mode>` + XX alphabet check) |
 | `yac` | YAC Archive (Aleksandras Surna v1.02 BST-Huffman + LZ77 + match-history ring, auto-solid) | `.yac`, `.yc` | Content (`YC` + `A.Shurna` watermark & block CRC-16) |
 | `zar` | Zip-Archiv (PKWARE DCL Implode) | `.zar` | Content (EOF `PT&` trailer + dir validation) |
 | `zet` | ZET Archive (v0.10 Store & 64 KiB LZ77+Huffman, normal & solid) | `.zet` | Content (`OZ` + chunk CRC-16 chain & `0xDE` EOF) |
 | `zoo` | ZOO Archive (Store, LZD, LH5, Type 1 & 2) | `.zoo` | Content (`0xFDC4A7DC` @ offset 20) |
 | `zpk` | SpeedSOFT ZPack Lite Archive (v1.0 Okumura `-lh5-`, CRC-16/ARC) | `.zpk` | Content (`\x01ZPK` + member chain & EOF file-count trailer) |
+| `zpk2` | ZSoft `zpk2` Archive (PKWARE DCL Implode) | `.zpk`, `.zpk2` | Content (`zpk2` + directory/offset validation) |
 
 Common system-package formats (ZIP, GZIP, TAR, BZip2, XZ, 7z, RAR, Zstd, LZ4, CAB, etc.) are intentionally out of scope for native re-implementation; `goextract` identifies them by content and reports `unsupported common system package format`.
 

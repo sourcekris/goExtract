@@ -63,7 +63,6 @@ var idarcSystemTypes = map[idarc.ArchiveType]bool{
 	idarc.LZO:          true,
 	idarc.RPM:          true,
 	idarc.ARJ:          true,
-	idarc.MSCompress:   true,
 	idarc.NullSoftInstaller: true,
 }
 

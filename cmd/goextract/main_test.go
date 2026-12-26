@@ -19,15 +19,15 @@ func TestCLIFormats(t *testing.T) {
 	}
 	for _, id := range []string{
 		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "binary2", "binhex", "blink", "bsa", "c64arc", "car", "caz",
-		"cmz", "cpt", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
-		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "isz", "jar",
+		"arhangel", "arq", "arx", "asd", "big", "binary2", "binhex", "blink", "bsa", "c64arc", "car", "caz",
+		"cmz", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
+		"esp", "far", "freeze", "grp", "gsarc", "ha", "hap", "hrx", "hyp", "imp", "isz", "jar",
 		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
-		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mpc", "mw",
-		"nsk", "nufx", "packit", "pak", "paq", "pft", "pma", "put", "q", "rax",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw",
+		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qip", "rarc", "rax",
 		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tsc", "uc",
-		"uha", "uue", "x", "xie", "xxe", "yac", "zar", "zet",
-		"zoo", "zpk",
+		"uha", "uue", "wad", "x", "xie", "xp3", "xxe", "yac", "zar", "zet",
+		"zoo", "zpk", "zpk2",
 	} {
 		if !strings.Contains(out.String(), id) {
 			t.Errorf("formats output missing %q:\n%s", id, out.String())
