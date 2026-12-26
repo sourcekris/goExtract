@@ -22,9 +22,11 @@ func TestCLIFormats(t *testing.T) {
 		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
 		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "esp",
 		"far", "gsarc", "ha", "hap", "hyp", "jar", "jrc", "kgb",
-		"lbr", "lhark", "lzs", "lzw", "lzx", "macbinary", "mar", "mdcd",
-		"mw", "nsk", "pak", "pma", "put", "q", "sar", "squeeze",
-		"tsc", "uc", "uue", "xxe", "zar", "zoo",
+		"lbr", "lhark", "lim", "lzs", "lzw", "lzx", "macbinary", "mar",
+		"mdcd", "micrognosis", "mpc", "mw", "nsk", "pak", "paq", "pma",
+		"put", "q", "rax", "rkv", "sar", "sky", "squeeze", "sqz",
+		"tsc", "uc", "uue", "x", "xie", "xxe", "yac", "zar",
+		"zet", "zoo", "zpk",
 	} {
 		if !strings.Contains(out.String(), id) {
 			t.Errorf("formats output missing %q:\n%s", id, out.String())

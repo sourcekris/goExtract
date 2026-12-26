@@ -382,6 +382,12 @@ func readDynamicTrees(br *amgBitReader) (litTree, distTree *amgHuffTree, err err
 // SuperFast -ms, and dynamic Fast/LessMem/Normal/Max -mf/-ml/-mn/-mm plus
 // optional CR->CRLF text filtering) and returns the plaintext and its 4-byte
 // per-chunk rotating XOR checksum.
+// Decompress exposes the AMG block decompressor for closely related formats
+// (such as SKY v1.15) that share Milen Georgiev's exact compression engine.
+func Decompress(comp []byte, origSize int64, superFast bool) ([]byte, [4]byte, error) {
+	return decompressAMG(comp, origSize, superFast)
+}
+
 func decompressAMG(comp []byte, origSize int64, superFast bool) ([]byte, [4]byte, error) {
 	var csum [4]byte
 	if origSize == 0 {
