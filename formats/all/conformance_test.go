@@ -228,6 +228,48 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			wantFiles:    map[string]string{"0": "ZPK"},
 		},
 		{
+			id:           "pft",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAO8+2GEC/2MIYBD5y/SXiZGL0YCNgYFBI+QP0/Fjt1QZREC8AEdnb9cgOQYA65kXZiYAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "PACKER"},
+		},
+		{
+			id:           "caz",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAIUd1GEC/3N2jPIMYFFQULAwNTRTMFQwYTCxZGAwYDE2NjIwUzBSMFcwNDMxNLI0NDS2xME0VzBgcAYZExEAAIXLYrROAAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "CAZIPXP"},
+		},
+		{
+			id:           "lzz",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAOUf1GEC/+NIdM7ITE3zVWZgYGZgYGAB4nOrVEIUgHTTAm1fRgMGCIAzBhKw0MDM6wkOsQCKPPdsBQEAAA=="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "LZ"},
+		},
+		{
+			id:           "lza",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAHgf1GEC/+Nh4XXOSPOJijdiZWNhgANGIGaGYhDb+/6GAgY0wMLCysj0cd3//zCBOf/////3/f9/nn///z/48/9/zR+IHM9/PgElNxczMSe+hnYGDMBoAGPBbJyySiVEAUjnZfodZwRZz2TiE+VIA/sBjQBDoP4AAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "LZA"},
+		},
+		{
+			id:           "imp",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAEeD1WEC//P0DeDyZGBgYGRAgFIglmdABbx7PH0DfDwYCpgYjBgYmME6ohQsFBgMgOIP+betA1IurgwfWRh8GBQ4MgQZGAJqDRvW3ypn+qfF//D2q30uDg1bxYKm5n9ilWYGABK7H3h1AAAA"),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "IMP"},
+		},
+		{
+			id:           "sqx",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAPhp0GEAAwvYEMTAIMmgW1xYocvNgATcV7gwsOqAWCIiTJFvj9xQADIXcSqFyABpTjAuyS2Iyc3PjzFIYwEJMDiwAolHMglWv1/c51g2xcyZgUHd2047mIGBnQEAYXdFnmgAAAA="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"tmp/moo/0": "SQXSQUEEZ"},
+		},
+		{
+			id:           "uha",
+			data:         testutil.DecodeGzipBase64(t, "H4sIAHv/HGUC/wFKALX/VUhBBuJIsK//CSshL0NTaH+Qs9DvETNYfKjTCC9gnMj/wzQ8Au/6ABPmCcoUWQAzVwwVcdZCldmUg1lxlRnjr8cpbqY8CUYVA+oqivCVSgAAAA=="),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "UHA"},
+		},
+		{
 			id:           "uc",
 			data:         testutil.DecodeGzipBase64(t, "H4sIAK2d2WEC/wt1NpJKYWBgsDiyiZGBEcgwBuJfBxhOM5xgYDiwod6+4R6Dw8Klr+xuWL1h/P5YYAEDGDCD1R7aqMvFfHF1isKkY9KnbZ8bs6ZW8vSmmvB0PutsMhP+apEWc8x688c5nO0bTSZJsk1lfZ+u4BCKbCEAXwZkzX4AAAA="),
 			originalName: "mystery.bin",
@@ -451,14 +493,15 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
 		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
-		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "esp",
-		"far", "gsarc", "ha", "hap", "hyp", "jar", "jrc", "kgb",
-		"lbr", "lhark", "lim", "lzs", "lzw", "lzx", "macbinary", "mar",
-		"mdcd", "micrognosis", "mpc", "mw", "nsk", "pak", "paq", "pma",
-		"put", "q", "rax", "rkv", "sar", "sky", "squeeze", "sqz",
-		"tsc", "uc", "uue", "x", "xie", "xxe", "yac", "zar",
-		"zet", "zoo", "zpk",
+		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "caz",
+		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
+		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lza", "lzs", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mpc", "mw",
+		"nsk", "pak", "paq", "pft", "pma", "put", "q", "rax",
+		"rkv", "sar", "sky", "squeeze", "sqx", "sqz", "tsc", "uc",
+		"uha", "uue", "x", "xie", "xxe", "yac", "zar", "zet",
+		"zoo", "zpk",
 	}
 	all := format.All()
 	if len(all) != len(want) {
@@ -669,10 +712,10 @@ func TestSystemPackageAndLegacyFallbackIdentification(t *testing.T) {
 	}
 
 	// Unsupported legacy format detected via idarc (extensionless).
-	uha := []byte("UHA\x06\x00\x00\x00\x00testpayload")
-	m, err := identify.Identify(bytes.NewReader(uha), int64(len(uha)), "mystery_blob", "")
+	bix := []byte("BIX0\x00\x00\x00\x00testpayload")
+	m, err := identify.Identify(bytes.NewReader(bix), int64(len(bix)), "mystery_blob", "")
 	if err != nil {
-		t.Fatalf("Identify UHarc error: %v", err)
+		t.Fatalf("Identify BIX error: %v", err)
 	}
 	if m.Kind != identify.KindUnsupportedLegacy || m.Source != "idarc" {
 		t.Fatalf("got %+v, want KindUnsupportedLegacy via idarc", m)

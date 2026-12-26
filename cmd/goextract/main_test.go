@@ -19,14 +19,15 @@ func TestCLIFormats(t *testing.T) {
 	}
 	for _, id := range []string{
 		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "cmz",
-		"cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri", "esp",
-		"far", "gsarc", "ha", "hap", "hyp", "jar", "jrc", "kgb",
-		"lbr", "lhark", "lim", "lzs", "lzw", "lzx", "macbinary", "mar",
-		"mdcd", "micrognosis", "mpc", "mw", "nsk", "pak", "paq", "pma",
-		"put", "q", "rax", "rkv", "sar", "sky", "squeeze", "sqz",
-		"tsc", "uc", "uue", "x", "xie", "xxe", "yac", "zar",
-		"zet", "zoo", "zpk",
+		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "caz",
+		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
+		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lza", "lzs", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mpc", "mw",
+		"nsk", "pak", "paq", "pft", "pma", "put", "q", "rax",
+		"rkv", "sar", "sky", "squeeze", "sqx", "sqz", "tsc", "uc",
+		"uha", "uue", "x", "xie", "xxe", "yac", "zar", "zet",
+		"zoo", "zpk",
 	} {
 		if !strings.Contains(out.String(), id) {
 			t.Errorf("formats output missing %q:\n%s", id, out.String())
