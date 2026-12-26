@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -315,6 +316,47 @@ func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]for
 	return out, nil
 }
 
+// DecodeARCMethod decompresses a single SEA ARC / NoGate PAK payload (methods 1..11)
+// using the same codecs shared by ARC, PAK, and Acorn Spark archives.
+func DecodeARCMethod(method byte, r io.Reader, origLen int64) ([]byte, error) {
+	if _, err := archiveutil.CheckOutputSize(origLen, 0); err != nil {
+		return nil, err
+	}
+	switch method {
+	case 1, 2:
+		raw, err := archiveutil.AllocOutput(origLen)
+		if err != nil {
+			return nil, err
+		}
+		if origLen > 0 {
+			if _, err := io.ReadFull(r, raw); err != nil {
+				return nil, err
+			}
+		}
+		return raw, nil
+	case 3:
+		return decodeRLE90(r, origLen)
+	case 4:
+		return decodeSqueezed(r, origLen)
+	case 5:
+		return decodeCrunched567(r, origLen, false, false)
+	case 6:
+		return decodeCrunched567(r, origLen, true, false)
+	case 7:
+		return decodeCrunched567(r, origLen, true, true)
+	case 8:
+		return decodeCrunched8(r, origLen)
+	case 9:
+		return decodeSquashed9(r, origLen)
+	case 10:
+		return decodeCrushed10(r, origLen)
+	case 11:
+		return decodeDistilled11(r, origLen)
+	default:
+		return nil, fmt.Errorf("unsupported ARC compression method %d", method)
+	}
+}
+
 func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ format.ExtractOptions) error {
 	arc, err := parseArchive(r, size)
 	if err != nil {
@@ -336,35 +378,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		}
 
 		sr := io.NewSectionReader(r, m.dataOffset, m.packedSize)
-		var raw []byte
-
-		switch m.method {
-		case 1, 2:
-			raw = make([]byte, m.packedSize)
-			if _, err := io.ReadFull(sr, raw); err != nil {
-				return fmt.Errorf("gsarc: read %q: %w", m.name, err)
-			}
-		case 3:
-			raw, err = decodeRLE90(sr, m.origSize)
-		case 4:
-			raw, err = decodeSqueezed(sr, m.origSize)
-		case 5:
-			raw, err = decodeCrunched567(sr, m.origSize, false, false)
-		case 6:
-			raw, err = decodeCrunched567(sr, m.origSize, true, false)
-		case 7:
-			raw, err = decodeCrunched567(sr, m.origSize, true, true)
-		case 8:
-			raw, err = decodeCrunched8(sr, m.origSize)
-		case 9:
-			raw, err = decodeSquashed9(sr, m.origSize)
-		case 10:
-			raw, err = decodeCrushed10(sr, m.origSize)
-		case 11:
-			raw, err = decodeDistilled11(sr, m.origSize)
-		default:
-			return fmt.Errorf("gsarc: unsupported compression method %d for %q", m.method, m.name)
-		}
+		raw, err := DecodeARCMethod(m.method, sr, m.origSize)
 		if err != nil {
 			return fmt.Errorf("gsarc: decompress %q (%s): %w", m.name, methodLabel(m.method), err)
 		}

@@ -194,3 +194,114 @@ func TestLHARKCustomLH7AndLevel2ExtHeaders(t *testing.T) {
 		t.Fatalf("a/b/hello.txt = %q, want 'level2 stored'", string(sink2.Files["a/b/hello.txt"]))
 	}
 }
+
+func encodeTestLH1(t *testing.T) ([]byte, []byte) {
+	t.Helper()
+	const nChar = 256 + 58
+	const tNodes = nChar*2 - 1
+	const root = tNodes - 1
+	var freq [tNodes + 1]uint16
+	var prnt [tNodes + nChar]uint16
+	var son [tNodes]uint16
+
+	for i := 0; i < nChar; i++ {
+		freq[i] = 1
+		son[i] = uint16(i + tNodes)
+		prnt[i+tNodes] = uint16(i)
+	}
+	for i, j := 0, nChar; j <= root; i, j = i+2, j+1 {
+		freq[j] = freq[i] + freq[i+1]
+		son[j] = uint16(i)
+		prnt[i] = uint16(j)
+		prnt[i+1] = uint16(j)
+	}
+	freq[tNodes] = 0xffff
+
+	update := func(c int) {
+		c = int(prnt[c+tNodes])
+		for {
+			freq[c]++
+			k := freq[c]
+			l := c + 1
+			if k > freq[l] {
+				for k > freq[l] {
+					l++
+				}
+				l--
+				freq[c] = freq[l]
+				freq[l] = k
+				i := int(son[c])
+				prnt[i] = uint16(l)
+				if i < tNodes {
+					prnt[i+1] = uint16(l)
+				}
+				j := int(son[l])
+				son[l] = uint16(i)
+				prnt[j] = uint16(c)
+				if j < tNodes {
+					prnt[j+1] = uint16(c)
+				}
+				son[c] = uint16(j)
+				c = l
+			}
+			c = int(prnt[c])
+			if c == 0 {
+				break
+			}
+		}
+	}
+
+	var bw msbWriter
+	encodeSym := func(sym int) {
+		var bits []uint32
+		node := int(prnt[sym+tNodes])
+		for node != root {
+			parent := int(prnt[node])
+			if node == int(son[parent]) {
+				bits = append(bits, 0)
+			} else {
+				bits = append(bits, 1)
+			}
+			node = parent
+		}
+		for i := len(bits) - 1; i >= 0; i-- {
+			bw.writeBits(bits[i], 1)
+		}
+		update(sym)
+	}
+
+	for _, b := range []byte("HELLO ") {
+		encodeSym(int(b))
+	}
+	encodeSym(253 + 6) // match length 6 at dist 6 (offset 5 -> i=2, extra=1)
+	bw.writeBits(2, 8)
+	bw.writeBits(1, 1)
+	return bw.bytes(), []byte("HELLO HELLO ")
+}
+
+func TestLHiceLH1Support(t *testing.T) {
+	f := &lhark.Format{}
+	hasIce := false
+	for _, ext := range f.Extensions() {
+		if ext == "ice" {
+			hasIce = true
+		}
+	}
+	if !hasIce {
+		t.Fatalf("expected lhark.Extensions() to include 'ice', got %v", f.Extensions())
+	}
+
+	lh1Payload, want := encodeTestLH1(t)
+	iceArc := buildLHALevel1("-lh1-", "ICE.TXT", lh1Payload, want, 'M')
+	pr := f.Probe(bytes.NewReader(iceArc), int64(len(iceArc)))
+	if pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(LHice -lh1-) = %+v, want Exact", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(iceArc), int64(len(iceArc)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(LHice -lh1-) failed: %v", err)
+	}
+	if !bytes.Equal(sink.Files["ICE.TXT"], want) {
+		t.Fatalf("ICE.TXT = %q, want %q", sink.Files["ICE.TXT"], want)
+	}
+}

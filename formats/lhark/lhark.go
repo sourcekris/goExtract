@@ -15,18 +15,18 @@ func init() {
 	format.Register(&Format{})
 }
 
-// Format implements LHARK and standard LHA/LZH archive extraction
-// (-lh0-, -lh4-, -lh5-, -lh6-, -lh7-, -lhd-, and LHARK's custom 64 KiB -lh7-).
+// Format implements LHARK, LHice, and standard LHA/LZH archive extraction
+// (-lh0-, -lh1-, -lh4-, -lh5-, -lh6-, -lh7-, -lhd-, and LHARK's custom 64 KiB -lh7-).
 type Format struct{}
 
 func (f *Format) ID() string           { return "lhark" }
-func (f *Format) Name() string         { return "LHARK / LHA (-lh0-..-lh7-)" }
-func (f *Format) Extensions() []string { return []string{"lzh", "lha"} }
+func (f *Format) Name() string         { return "LHARK / LHA / LHice (-lh0-..-lh7-)" }
+func (f *Format) Extensions() []string { return []string{"lzh", "lha", "ice"} }
 func (f *Format) Headerless() bool     { return false }
 
 func isSupportedMethod(m string) bool {
 	switch m {
-	case "-lh0-", "-lh4-", "-lh5-", "-lh6-", "-lh7-", "-lhd-":
+	case "-lh0-", "-lh1-", "-lh4-", "-lh5-", "-lh6-", "-lh7-", "-lhd-":
 		return true
 	default:
 		return false
@@ -138,6 +138,24 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			}
 			if got := crc16.ChecksumARC(raw); got != m.CRC16 {
 				return fmt.Errorf("lhark: CRC-16 mismatch for %q (expected %04X, got %04X)", m.Name, m.CRC16, got)
+			}
+		case "-lh1-":
+			initCap, capErr := archiveutil.CheckOutputSize(m.OrigSize, 0)
+			if capErr != nil {
+				return fmt.Errorf("lhark: %q: %w", m.Name, capErr)
+			}
+			sr := io.NewSectionReader(r, m.DataOffset, m.PackedSize)
+			var out bytes.Buffer
+			if initCap > 0 {
+				out.Grow(initCap)
+			}
+			if err = lzhuf.DecodeLH1(sr, &out, m.OrigSize); err == nil {
+				raw = out.Bytes()
+				if int64(len(raw)) != m.OrigSize {
+					err = fmt.Errorf("size mismatch (got %d, want %d)", len(raw), m.OrigSize)
+				} else if got := crc16.ChecksumARC(raw); got != m.CRC16 {
+					err = fmt.Errorf("CRC-16 mismatch (expected %04X, got %04X)", m.CRC16, got)
+				}
 			}
 		case "-lh4-":
 			raw, err = decodeVariant(r, m, lzhuf.VariantLH4)

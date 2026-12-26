@@ -33,27 +33,34 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (Phases 1, 2, 3A, 3B, 3C & Win32 — 74 Formats)
+## Registered Native Formats (87 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
 | `acb` | ACB — Associative Coder of Buyanovsky (v2.00c FAST/NORMAL/MAX) | `.acb` | Content (header + verified catalog decode) |
+| `ace` | ACE Archive (WinACE v1.0 & v2.0 Store, LZ77, Blocked LZ77/DELTA/EXE/SOUND/PIC, solid & SFX) | `.ace` | Content (`**ACE**` @ offset 7 + header CRC-16, + MZ SFX) |
 | `ain` | AIN Archiver (v2.x `/m1`–`/m4` Store & LZ77+Huffman, `/u1`–`/u3` solid blocks) | `.ain` | Content (`0x21` + header XOR checksum & member-index checksum) |
 | `alz` | ESTsoft ALZip (Store, Deflate) | `.alz` | Content (`ALZ\x01`) |
 | `amg` | AMGC / AMG Archive (v2.2 Store, SuperFast `-ms`, Huffman `-mf`/`-ml`/`-mn`/`-mm`, CR→CRLF) | `.amg`, `.oop` | Content (`0x36AD` archive + `0x1C94` entry chain) |
+| `appledouble` | AppleDouble (RFC 1740 v1/v2 resource fork, comments & Finder metadata) | `.adf` (`._*`) | Content (`0x00051607`) |
 | `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
 | `ar7` | AR7 E-mailable Archive (v1.0–v1.2 3-bank 7-bit ASCII over LHA `-lh0-`/`-lh5-`) | `.ar7` | Content (`,` header line + decoded LHA checksum & method) |
+| `arcfs` | Acorn ArcFS Archive (RISC OS Store, RLE90, Crunched, Squashed, Compressed LZW, subdirs) | `.arc` | Content (`"Archive\0"` + directory table validation) |
 | `arg` | ARG Archiver (v1.00.001 Store, RLE, Static Huffman) | `.arg` | Content (structural entry chain + Huffman tree + `0x01` EOF) |
 | `arh` | Squash ARH (Dominik Murk v1.21 Store, 4 KiB LZSS, directory trees) | `.arh` | Content (`0A 01 09 "OctSqu" 09 01` header + directory chain) |
 | `arhangel` | ARHANGEL (George Lyapko v1.40 CPY, ASC, HSC order 0–6 PPM + Delta predictors) | `.lg` | Content (`LG` + member header & CRC-32 validation) |
 | `arq` | ARQ Crusher! (DC Micro Development v3.2 Store, Crusher LZHUF) | `.arq` | Content (`67 57 04 01` header + EOF sentinel) |
 | `arx` | ARX Archive (Store, `-lh1-`) | `.arx` | Content (`-lh1-` ARX header geometry) |
 | `asd` | ASD Archiver (v0.1.x LZSS & v0.2.0 Adaptive Huffman) | `.asd` | Content (`ASD01`/`ASD02`, + MZ/PE SFX) |
+| `binary2` | Apple II Binary II (Gary B. Little FTN `$E0/$8000` 128B headers, chained files, directories & phantoms) | `.bny`, `.bqy`, `.bxy` | Content (`0A 47 4C` + `02` @ offset 18 & chain bounds) |
+| `binhex` | Macintosh BinHex 4.0 (6-bit ASCII + RLE90 + CRC-16/XMODEM, data & resource forks) | `.hqx` | Content (BinHex banner/colon + verified Header CRC-16) |
 | `blink` | BLINK Archive (D.T.S. v2.55 CPY, RLE, FIN order-2, LZE LZRW1) | `.bli` | Content (`"Blink by D.T.S.\0"` + version & chunk framing) |
 | `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |
+| `c64arc` | Commodore 64 ARC/SDA (Chris Smeets Store, Pack RLE, Squeeze Huffman, Crunch LZW+RLE, Squash & SDA) | `.arc`, `.sda` | Content (v1/v2 or SDA stub + verified first member checksum) |
 | `car` | MylesHi! CAR (`-lh0-`, `-lh5-`) | `.car` | Content (CAR header checksum + geometry) |
 | `caz` | Computer Associates CAZIPXP / CAZIP Classic (chunked `.Z` LZW, Store & PKWARE DCL Implode) | `.caz` | Content (`"CAZIP\x04"` / `0D 0A 1A "CAZIP"`) |
 | `cmz` | Lotus CMZ (PKWARE DCL Implode) | `.cmz` | Content (`Clay`) |
+| `cpt` | Compact Pro (Classic Mac RLE8182 & 8 KiB LZH+RLE8182, nested folders, data & resource forks) | `.cpt` | Content (`0x01` + verified directory uninverted CRC-32) |
 | `cpz` | CP Shrink (PKWARE DCL Implode, Store) | `.cpz` | Content (verified header table CRC-32) |
 | `crlzh` | CP/M CrLZH (v1 & v2 Adaptive LZHUF) | `.yyy` | Content (`76 FD` + header check) |
 | `cru` | PocketWare CRUSH | `.cru` | Content (`CRUSH v*`) |
@@ -68,12 +75,14 @@ goextract formats
 | `hap` | Hamarsoft HAP (Harald Feldmann v3.00 Store & Learned order-4 PPM) | `.hap` | Content (`\x913HF` header + `\x8EhJW` member chain) |
 | `hyp` | Hyper Archive (Sawatzki & Nischke v2.5/2.6 ST, HP, NM, QC, MC) | `.hyp` | Content (`0x1A` + method tag & entry chain validation) |
 | `imp` | Technelysium IMP Archive (v1.x Store, LZ77, LZ77+Delta, BWT+Range, multi-member) | `.imp` | Content (`IMP\n` + directory & CRC-32 validation) |
+| `isz` | InstallShield Z Archive (v3 `icomp`/`i3comp` Store & PKWARE DCL Implode) | `.z`, `.lib` | Content (`13 5D 65 8C` + directory/file tables) |
 | `jar` | JARCS Archive (Junichi Uekawa v0.94 Store, Auto, SIXPACK, LZHUF, JUNRLE, JUNRLE-2, JSW003, JSW004A; solid & distributed) | `.jar` | Content (`JARCS\0` + version 3 & header/member validation) |
 | `jrc` | JRchive (JAYAR Systems v1.10 Regular & Concatenated/solid, Store & 9–12-bit LZW) | `.jrc` | Content (`JRchive1*` + size, mode & member chain) |
 | `kgb` | KGB Archiver (PAQ6v2, levels 0–9) | `.kgb`, `.kge` | Content (`KGB_arch -<level>`) |
 | `lbr` | CP/M Library Archive (LUDEF5, CRC-16/XMODEM) | `.lbr` | Content (structural slot 0 + CRC-16) |
-| `lhark` | LHARK / LHA (`-lh0-`, `-lh4-`, `-lh5-`, `-lh6-`, `-lh7-` & LHARK `-lh7-`, levels 0–2) | `.lzh`, `.lha` | Content (LHA checksum + `-lh*-` header validation) |
+| `lhark` | LHARK / LHA / LHice (`-lh0-`, `-lh1-`, `-lh4-`, `-lh5-`, `-lh6-`, `-lh7-` & LHARK `-lh7-`, levels 0–2) | `.lzh`, `.lha`, `.ice` | Content (LHA checksum + `-lh*-` header validation) |
 | `lim` | LIMIT Archive (J.Y. Lim v1.0–v1.2 Store & 32 KiB LZ77+Huffman) | `.lim` | Content (`LM\x1a` + record chain & `0xF813` EOF) |
+| `lynx` | Commodore 64 Lynx (Will Corley 254-byte sector directory & data blocks, PRG/SEQ/USR/REL/DEL) | `.lnx` | Content (BASIC stub + `LYNX` header & block table) |
 | `lza` | ChiefLZA Archive (Dr. Abimbola Olowofoyeku v1 LZSS & v2 ChiefLZ adaptive Huffman+LZ77, Store) | `.lza` | Content (`0C 04 0D "ChfLZ_2"` / `0A 04 0D "ChfLZ"`) |
 | `lzs` | LArc (`-lz4-`, `-lz5-`) | `.lzs` | Content (LHA checksum + `-lz4-`/`-lz5-`) |
 | `lzw` | LZWCOM (12-bit mid-square hashed LZW) | `.lzw` | Extension / `-f lzw` (headerless) |
@@ -86,6 +95,8 @@ goextract formats
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
 | `mw` | MWSqueeze (Daniel Bernstein Miller-Wegman) | `.mw` | Extension / `-f mw` (headerless) |
 | `nsk` | NaShrinK (PKWARE DCL Implode) | `.nsk` | Content (`NSK`) |
+| `nufx` | Apple II NuFX / ShrinkIt (Store, Squeeze, ShrinkIt LZW/1 & LZW/2, 12/16-bit Compress, data/rsrc/disk threads) | `.shk`, `.sdk` | Content (`4E F5 46 E9 6C E5` + master & record CRC-16) |
+| `packit` | Macintosh PackIt (Store `"PMag"` & Static Binary Huffman `"PMa4"`, data & resource forks) | `.pit` | Content (`PMag`/`PMa4` + verified Header CRC-16/XMODEM) |
 | `pak` | Quake / idTech PAK | `.pak` | Content (`PACK` + table validation) |
 | `paq` | oPAQue Archive (Dmitry Dvoinikov v1.0 Store & 12-bit leaf-pruning LZW) | `.paq` | Content (`A0 38 2D 27 26 8C B7 BE` + member chain) |
 | `pft` | ImagiSOFT PACKER Archive (v2.0 Store & PKWARE DCL Implode) | `.pak`, `.pft` | Content (`PFT` + version & header chain validation) |
@@ -96,9 +107,11 @@ goextract formats
 | `rkv` | RKIVE (Malcolm Taylor v1.92b1 Fast `-mf1`–`-mf3`, Binary `-mb1`–`-mb3`, Text `-mt1`–`-mt3` LZ77+PPM/Arithmetic) | `.rkv` | Content (36B EOF `RK` footer + SHA-1 verification & directory) |
 | `sar` | SAR Archive (` LH0 `, ` LH5 `) | `.sar` | Content (LHA checksum + ` LH*-`) |
 | `sky` | SKY Archive (v1.15 Store, SuperFast, Huffman) | `.sky` | Content (`0x40BC` archive + `0x1C94` entry chain) |
+| `spark` | Acorn Spark Archive (RISC OS ARC methods `0x81`–`0x89`, LZW `0xFF`, nested `0xDDC` subdirs) | `.spk`, `.arc` | Content (`0x1A` + high-bit Spark method + RISC OS metadata) |
 | `squeeze` | CP/M Squeeze & Squeeze v2 (Huffman + RLE90) | `.sq`, `.sq2`, `.qqq`, `.zsq` | Content (`76 FF` / `FA FF` + tree check) |
 | `sqx` | SQX / Squeez Archive (Sven Ritter v1.1 & v2.0 Store, LZ77+Huffman, PPMd, normal & solid) | `.sqx` | Content (`"-sqx-"` @ offset 2 + header CRC-16) |
 | `sqz` | Squeeze It Archive (Jonas I. Hammarberg v1.08.4 Store & Method 4 32 KiB LZSS+Huffman) | `.sqz` | Content (`HLSQZ1` + header checksum & member chain) |
+| `stuffit` | StuffIt (Classic v1–v4 & StuffIt 5; Store, RLE90, Compress-14, Huffman, LZAH, Method 13 & Method 15 Arsenic) | `.sit` | Content (`SIT!`/`STxx` + `rLau` or StuffIt 5 banner) |
 | `tsc` | TSComp (PKWARE DCL Implode) | `.tsc` | Content (`65 5D 13 8C 08 01`) |
 | `uc` | UltraCompressor II (Ultra LZ77/Huffman, Delta, SuperMaster & Masters) | `.uc`, `.uc2` | Content (`UC2\x1a` + length checksum & CDir) |
 | `uha` | UHARC Archive (Uwe Herklotz v0.6b Store, RLE, LZ78, LZP, ALZ `-m1`–`-m3` + EXE/MM/Fax filters, solid) | `.uha` | Content (`UHA\x06` + header & metadata validation) |

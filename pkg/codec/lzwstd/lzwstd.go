@@ -18,8 +18,9 @@ type Config struct {
 	FirstDynCode   int  // first dynamically assigned code (e.g. 258 for Zoo LZD, 256 for DWC)
 	EarlyChange    bool  // increment code size one entry earlier (DWC, TIFF)
 	BlockMode      bool  // Unix compress 8-code block alignment on code-width change & ClearCode
-	DWCSpecialMode bool  // DWC reads a 3-bit special code every 512 codes starting at code 256
-	ExpectedLen    int64 // >= 0 to stop once expected output bytes have been written; -1 if unknown
+	DWCSpecialMode       bool  // DWC reads a 3-bit special code every 512 codes starting at code 256
+	TolerateTrailingJunk bool  // stop cleanly instead of erroring on bad trailing codes (e.g. ArcFS 0x88)
+	ExpectedLen          int64 // >= 0 to stop once expected output bytes have been written; -1 if unknown
 }
 
 // UnixCompressConfig returns the LZW configuration used by Unix compress, ARC method 8 (12-bit),
@@ -272,6 +273,9 @@ func Decode(r io.Reader, w io.Writer, cfg Config) error {
 			}
 			oldCode = code
 		} else {
+			if cfg.TolerateTrailingJunk {
+				return nil
+			}
 			return fmt.Errorf("lzwstd: bad code %d (next=%d)", code, nextCode)
 		}
 

@@ -2,6 +2,8 @@ package all_test
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	_ "github.com/sourcekris/goExtract/formats/all"
 	"github.com/sourcekris/goExtract/internal/identify"
 	"github.com/sourcekris/goExtract/internal/testutil"
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -487,19 +490,453 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 				`data\item.dat`: "object data",
 			},
 		},
+		{
+			id:           "isz",
+			data:         buildGoldenISZ(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AIAIAIAIAIAIA"},
+		},
+		{
+			id:           "spark",
+			data:         buildGoldenSpark(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "SPARK"},
+		},
+		{
+			id:           "arcfs",
+			data:         buildGoldenArcFS(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ARCFS"},
+		},
+		{
+			id:           "binhex",
+			data:         buildGoldenBinHex(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "BINHEX"},
+		},
+		{
+			id:           "appledouble",
+			data:         buildGoldenAppleDouble(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0.rsrc": "APPLEDOUBLE"},
+		},
+		{
+			id:           "packit",
+			data:         buildGoldenPackIt(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "PACKIT"},
+		},
+		{
+			id:           "cpt",
+			data:         buildGoldenCPT(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "COMPACTPRO"},
+		},
+		{
+			id:           "stuffit",
+			data:         buildGoldenStuffIt(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "STUFFIT"},
+		},
+		{
+			id:           "nufx",
+			data:         buildGoldenNuFX(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "NUFX"},
+		},
+		{
+			id:           "binary2",
+			data:         buildGoldenBinary2(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "BINARY2"},
+		},
+		{
+			id:           "lynx",
+			data:         buildGoldenLynx(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "LYNX"},
+		},
+		{
+			id:           "c64arc",
+			data:         buildGoldenC64ARC(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "C64ARC"},
+		},
+		{
+			id:           "ace",
+			data:         buildGoldenACE(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ACE"},
+		},
 	}
+}
+
+func buildGoldenISZ() []byte {
+	const dataStart = 255
+	dclPayload := []byte{0x00, 0x04, 0x82, 0x24, 0x25, 0x8f, 0x80, 0x7f} // "AIAIAIAIAIAIA"
+	dirPos := uint32(dataStart + len(dclPayload))
+	var dirBuf bytes.Buffer
+	_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(6))
+	_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(0))
+
+	filePos := dirPos + uint32(dirBuf.Len())
+	var fileBuf bytes.Buffer
+	fileBuf.WriteByte(0)
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(13))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(len(dclPayload)))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(dataStart))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(0x2154))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(0x6000))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(31))
+	fileBuf.Write([]byte{0, 0, 0, 0, 1, '0'})
+
+	hdr := make([]byte, dataStart)
+	binary.LittleEndian.PutUint32(hdr[0:4], 0x8C655D13)
+	copy(hdr[4:8], []byte{0x3A, 0x01, 0x02, 0x00})
+	binary.LittleEndian.PutUint16(hdr[12:14], 1)
+	binary.LittleEndian.PutUint32(hdr[41:45], dirPos)
+	binary.LittleEndian.PutUint16(hdr[49:51], 1)
+	binary.LittleEndian.PutUint32(hdr[51:55], filePos)
+
+	var out bytes.Buffer
+	out.Write(hdr)
+	out.Write(dclPayload)
+	out.Write(dirBuf.Bytes())
+	out.Write(fileBuf.Bytes())
+	return out.Bytes()
+}
+
+func buildGoldenSpark() []byte {
+	payload := []byte("SPARK")
+	var hdr [41]byte
+	hdr[0] = 0x1A
+	hdr[1] = 0x82
+	hdr[2] = '0'
+	binary.LittleEndian.PutUint32(hdr[15:19], uint32(len(payload)))
+	binary.LittleEndian.PutUint16(hdr[19:21], 0x2154)
+	binary.LittleEndian.PutUint16(hdr[21:23], 0x6000)
+	binary.LittleEndian.PutUint16(hdr[23:25], crc16.ChecksumARC(payload))
+	binary.LittleEndian.PutUint32(hdr[25:29], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[29:33], 0xFFFFFF48)
+	binary.LittleEndian.PutUint32(hdr[33:37], 0x12345678)
+	binary.LittleEndian.PutUint32(hdr[37:41], 0x00000003)
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write(payload)
+	out.Write([]byte{0x1A, 0x80})
+	return out.Bytes()
+}
+
+func buildGoldenArcFS() []byte {
+	payload := []byte("ARCFS")
+	var rec [36]byte
+	rec[0] = 0x82
+	rec[1] = '0'
+	binary.LittleEndian.PutUint32(rec[12:16], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(rec[16:20], 0xFFFFFF48)
+	binary.LittleEndian.PutUint32(rec[20:24], 0x12345678)
+	binary.LittleEndian.PutUint32(rec[24:28], (uint32(crc16.ChecksumARC(payload))<<16)|0x03)
+	binary.LittleEndian.PutUint32(rec[28:32], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(rec[32:36], 0)
+
+	var hdr [96]byte
+	copy(hdr[:8], "Archive\x00")
+	binary.LittleEndian.PutUint32(hdr[8:12], 36)
+	binary.LittleEndian.PutUint32(hdr[12:16], 96+36)
+	binary.LittleEndian.PutUint32(hdr[16:20], 100)
+	binary.LittleEndian.PutUint32(hdr[20:24], 100)
+
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write(rec[:])
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenBinHex() []byte {
+	const alpha = "!\"#$%&'()*+,-012345689@ABCDEFGHIJKLMNPQRSTUVXYZ[`abcdefhijklmpqr"
+	dataFork := []byte("BINHEX")
+	var raw bytes.Buffer
+	raw.WriteByte(1)
+	raw.WriteByte('0')
+	raw.WriteByte(0)
+	raw.WriteString("TEXTttxt")
+	_ = binary.Write(&raw, binary.BigEndian, uint16(0))
+	_ = binary.Write(&raw, binary.BigEndian, uint32(len(dataFork)))
+	_ = binary.Write(&raw, binary.BigEndian, uint32(0))
+	_ = binary.Write(&raw, binary.BigEndian, crc16.ChecksumXMODEM(raw.Bytes()))
+	raw.Write(dataFork)
+	_ = binary.Write(&raw, binary.BigEndian, crc16.ChecksumXMODEM(dataFork))
+	_ = binary.Write(&raw, binary.BigEndian, uint16(0))
+
+	var out bytes.Buffer
+	out.WriteString("(This file must be converted with BinHex 4.0)\r\n\r\n:")
+	var bitBuf uint32
+	bits := 0
+	for _, b := range raw.Bytes() {
+		bitBuf = (bitBuf << 8) | uint32(b)
+		bits += 8
+		for bits >= 6 {
+			bits -= 6
+			out.WriteByte(alpha[(bitBuf>>uint(bits))&0x3F])
+		}
+	}
+	if bits > 0 {
+		out.WriteByte(alpha[(bitBuf<<uint(6-bits))&0x3F])
+	}
+	out.WriteString(":\r\n")
+	return out.Bytes()
+}
+
+func buildGoldenAppleDouble() []byte {
+	name := []byte("0")
+	rsrc := []byte("APPLEDOUBLE")
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.BigEndian, uint32(0x00051607))
+	_ = binary.Write(&out, binary.BigEndian, uint32(0x00020000))
+	out.Write(make([]byte, 16))
+	_ = binary.Write(&out, binary.BigEndian, uint16(2))
+	off1 := uint32(26 + 24)
+	off2 := off1 + uint32(len(name))
+	_ = binary.Write(&out, binary.BigEndian, uint32(3))
+	_ = binary.Write(&out, binary.BigEndian, off1)
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(name)))
+	_ = binary.Write(&out, binary.BigEndian, uint32(2))
+	_ = binary.Write(&out, binary.BigEndian, off2)
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(rsrc)))
+	out.Write(name)
+	out.Write(rsrc)
+	return out.Bytes()
+}
+
+func buildGoldenPackIt() []byte {
+	payload := []byte("PACKIT")
+	var hdr [94]byte
+	hdr[0] = 1
+	hdr[1] = '0'
+	copy(hdr[64:72], "TEXTttxt")
+	binary.BigEndian.PutUint32(hdr[76:80], uint32(len(payload)))
+	binary.BigEndian.PutUint16(hdr[92:94], crc16.ChecksumXMODEM(hdr[:92]))
+	var out bytes.Buffer
+	out.WriteString("PMag")
+	out.Write(hdr[:])
+	out.Write(payload)
+	_ = binary.Write(&out, binary.BigEndian, crc16.ChecksumXMODEM(payload))
+	out.WriteString("PEnd")
+	return out.Bytes()
+}
+
+func buildGoldenCPT() []byte {
+	payload := []byte("COMPACTPRO")
+	var body bytes.Buffer
+	body.Write(make([]byte, 8))
+	body.Write(payload)
+	dirOff := uint32(body.Len())
+
+	var dir bytes.Buffer
+	_ = binary.Write(&dir, binary.BigEndian, uint16(1))
+	dir.WriteByte(0)
+	dir.WriteByte(1)
+	dir.WriteByte('0')
+	var meta [45]byte
+	meta[0] = 1
+	binary.BigEndian.PutUint32(meta[1:5], 8)
+	copy(meta[5:13], "TEXTttxt")
+	binary.BigEndian.PutUint32(meta[23:27], ^crc32.ChecksumIEEE(payload))
+	binary.BigEndian.PutUint32(meta[33:37], uint32(len(payload)))
+	binary.BigEndian.PutUint32(meta[41:45], uint32(len(payload)))
+	dir.Write(meta[:])
+
+	dirBytes := dir.Bytes()
+	_ = binary.Write(&body, binary.BigEndian, ^crc32.ChecksumIEEE(dirBytes))
+	body.Write(dirBytes)
+	raw := body.Bytes()
+	raw[0] = 1
+	raw[1] = 1
+	binary.BigEndian.PutUint32(raw[4:8], dirOff)
+	return raw
+}
+
+func buildGoldenStuffIt() []byte {
+	payload := []byte("STUFFIT")
+	var mhdr [112]byte
+	mhdr[2] = 1
+	mhdr[3] = '0'
+	copy(mhdr[66:74], "TEXTttxt")
+	binary.BigEndian.PutUint32(mhdr[88:92], uint32(len(payload)))
+	binary.BigEndian.PutUint32(mhdr[96:100], uint32(len(payload)))
+	binary.BigEndian.PutUint16(mhdr[102:104], crc16.ChecksumARC(payload))
+	binary.BigEndian.PutUint16(mhdr[110:112], crc16.ChecksumARC(mhdr[:110]))
+
+	var arcHdr [22]byte
+	copy(arcHdr[0:4], "SIT!")
+	binary.BigEndian.PutUint16(arcHdr[4:6], 1)
+	binary.BigEndian.PutUint32(arcHdr[6:10], uint32(22+112+len(payload)))
+	copy(arcHdr[10:14], "rLau")
+	arcHdr[14] = 1
+
+	var out bytes.Buffer
+	out.Write(arcHdr[:])
+	out.Write(mhdr[:])
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenNuFX() []byte {
+	payload := []byte("NUFX")
+	const attrib = 58
+	recHdr := make([]byte, attrib+2*16)
+	copy(recHdr[0:4], []byte{0x4E, 0xF5, 0x46, 0xD8})
+	binary.LittleEndian.PutUint16(recHdr[6:8], attrib)
+	binary.LittleEndian.PutUint16(recHdr[8:10], 3)
+	binary.LittleEndian.PutUint32(recHdr[10:14], 2)
+	binary.LittleEndian.PutUint16(recHdr[14:16], 1)
+	binary.LittleEndian.PutUint16(recHdr[16:18], '/')
+	// Thread 0: filename "0"
+	binary.LittleEndian.PutUint16(recHdr[attrib:attrib+2], 3)
+	binary.LittleEndian.PutUint32(recHdr[attrib+8:attrib+12], 1)
+	binary.LittleEndian.PutUint32(recHdr[attrib+12:attrib+16], 1)
+	// Thread 1: data fork "NUFX"
+	t1 := attrib + 16
+	binary.LittleEndian.PutUint16(recHdr[t1:t1+2], 2)
+	binary.LittleEndian.PutUint16(recHdr[t1+6:t1+8], crc16.UpdateXMODEM(0xFFFF, payload))
+	binary.LittleEndian.PutUint32(recHdr[t1+8:t1+12], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(recHdr[t1+12:t1+16], uint32(len(payload)))
+	binary.LittleEndian.PutUint16(recHdr[4:6], crc16.ChecksumXMODEM(recHdr[6:]))
+
+	totalLen := 48 + len(recHdr) + 1 + len(payload)
+	var mhdr [48]byte
+	copy(mhdr[0:6], []byte{0x4E, 0xF5, 0x46, 0xE9, 0x6C, 0xE5})
+	binary.LittleEndian.PutUint32(mhdr[8:12], 1)
+	binary.LittleEndian.PutUint16(mhdr[28:30], 2)
+	binary.LittleEndian.PutUint32(mhdr[38:42], uint32(totalLen))
+	binary.LittleEndian.PutUint16(mhdr[6:8], crc16.ChecksumXMODEM(mhdr[8:48]))
+
+	var out bytes.Buffer
+	out.Write(mhdr[:])
+	out.Write(recHdr)
+	out.WriteByte('0')
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenBinary2() []byte {
+	payload := []byte("BINARY2")
+	var hdr [128]byte
+	hdr[0], hdr[1], hdr[2] = 0x0A, 0x47, 0x4C
+	hdr[4] = 0x04
+	hdr[18] = 0x02
+	hdr[20] = byte(len(payload))
+	hdr[23] = 1
+	hdr[24] = '0'
+	hdr[126] = 1
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write(payload)
+	out.Write(make([]byte, 128-len(payload)))
+	return out.Bytes()
+}
+
+func buildGoldenLynx() []byte {
+	payload := []byte("LYNX")
+	var dir bytes.Buffer
+	dir.Write([]byte{0x01, 0x08, 0x0B, 0x08, 0x0A, 0x00, 0x99, '"', 'L', '"', 0, 0, 0, 0x0D})
+	dir.WriteString(" 1  *LYNX BY GOEXTRACT*\r 1 \r")
+	dir.WriteByte('0')
+	for i := 1; i < 16; i++ {
+		dir.WriteByte(0xA0)
+	}
+	dir.WriteString("\r 1\rP\r 5 \r")
+	for dir.Len() < 254 {
+		dir.WriteByte(0)
+	}
+	var out bytes.Buffer
+	out.Write(dir.Bytes())
+	out.Write(payload)
+	out.Write(make([]byte, 254-len(payload)))
+	return out.Bytes()
+}
+
+func buildGoldenC64ARC() []byte {
+	payload := []byte("C64ARC")
+	var sum uint16
+	var crc2 byte
+	for _, b := range payload {
+		crc2++
+		sum += uint16(b ^ crc2)
+	}
+	var out bytes.Buffer
+	out.WriteByte(2) // version 2
+	out.WriteByte(0) // Store
+	_ = binary.Write(&out, binary.LittleEndian, sum)
+	out.WriteByte(byte(len(payload)))
+	out.WriteByte(0)
+	out.WriteByte(0)
+	_ = binary.Write(&out, binary.LittleEndian, uint16(1))
+	out.WriteByte('P')
+	out.WriteByte(1)
+	out.WriteByte('0')
+	out.WriteByte(0)
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0x1491))
+	out.Write(payload)
+	for out.Len() < 254 {
+		out.WriteByte(0)
+	}
+	return out.Bytes()
+}
+
+func buildGoldenACE() []byte {
+	wrap := func(body []byte) []byte {
+		var b bytes.Buffer
+		_ = binary.Write(&b, binary.LittleEndian, uint16(^crc32.ChecksumIEEE(body)))
+		_ = binary.Write(&b, binary.LittleEndian, uint16(len(body)))
+		b.Write(body)
+		return b.Bytes()
+	}
+	var mainBody bytes.Buffer
+	mainBody.WriteByte(0)
+	_ = binary.Write(&mainBody, binary.LittleEndian, uint16(1<<8)) // V20FORMAT
+	mainBody.WriteString("**ACE**")
+	mainBody.Write([]byte{20, 20, 2, 0})
+	_ = binary.Write(&mainBody, binary.LittleEndian, uint32(0x28416000))
+	mainBody.Write(make([]byte, 8))
+	mainBody.WriteByte(0)
+
+	payload := []byte("ACE")
+	var fBody bytes.Buffer
+	fBody.WriteByte(1)
+	_ = binary.Write(&fBody, binary.LittleEndian, uint16(1)) // ADDSIZE
+	_ = binary.Write(&fBody, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&fBody, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&fBody, binary.LittleEndian, uint32(0x28416000))
+	_ = binary.Write(&fBody, binary.LittleEndian, uint32(0x20))
+	_ = binary.Write(&fBody, binary.LittleEndian, ^crc32.ChecksumIEEE(payload))
+	fBody.Write([]byte{0, 0}) // Store
+	_ = binary.Write(&fBody, binary.LittleEndian, uint16(5))
+	_ = binary.Write(&fBody, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&fBody, binary.LittleEndian, uint16(1))
+	fBody.WriteByte('0')
+
+	var out bytes.Buffer
+	out.Write(wrap(mainBody.Bytes()))
+	out.Write(wrap(fBody.Bytes()))
+	out.Write(payload)
+	return out.Bytes()
 }
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "caz",
-		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
-		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lim", "lza", "lzs", "lzw",
+		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "binary2", "binhex", "blink", "bsa", "c64arc", "car", "caz",
+		"cmz", "cpt", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
+		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "isz", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mpc", "mw",
-		"nsk", "pak", "paq", "pft", "pma", "put", "q", "rax",
-		"rkv", "sar", "sky", "squeeze", "sqx", "sqz", "tsc", "uc",
+		"nsk", "nufx", "packit", "pak", "paq", "pft", "pma", "put", "q", "rax",
+		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tsc", "uc",
 		"uha", "uue", "x", "xie", "xxe", "yac", "zar", "zet",
 		"zoo", "zpk",
 	}

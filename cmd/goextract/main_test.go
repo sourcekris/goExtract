@@ -18,14 +18,14 @@ func TestCLIFormats(t *testing.T) {
 		t.Fatalf("formats exit code %d, stderr=%s", code, errOut.String())
 	}
 	for _, id := range []string{
-		"acb", "ain", "alz", "amg", "applesingle", "ar7", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "blink", "bsa", "car", "caz",
-		"cmz", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
-		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lim", "lza", "lzs", "lzw",
+		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "binary2", "binhex", "blink", "bsa", "c64arc", "car", "caz",
+		"cmz", "cpt", "cpz", "crlzh", "cru", "crunch", "dwc", "egg", "eri",
+		"esp", "far", "gsarc", "ha", "hap", "hyp", "imp", "isz", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mpc", "mw",
-		"nsk", "pak", "paq", "pft", "pma", "put", "q", "rax",
-		"rkv", "sar", "sky", "squeeze", "sqx", "sqz", "tsc", "uc",
+		"nsk", "nufx", "packit", "pak", "paq", "pft", "pma", "put", "q", "rax",
+		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tsc", "uc",
 		"uha", "uue", "x", "xie", "xxe", "yac", "zar", "zet",
 		"zoo", "zpk",
 	} {
