@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 )
 
 const (
@@ -393,9 +395,13 @@ func decompressAMG(comp []byte, origSize int64, superFast bool) ([]byte, [4]byte
 	if origSize == 0 {
 		return nil, csum, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(origSize, 0)
+	if err != nil {
+		return nil, csum, err
+	}
 
 	win := make([]byte, amgWindowSize)
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	inPos := 0
 
 	for int64(len(out)) < origSize {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -533,8 +534,12 @@ func decompressYAC(payload []byte, totalOrig int64, histSize int) ([]byte, error
 	if totalOrig == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(totalOrig, 0)
+	if err != nil {
+		return nil, err
+	}
 	br := &yacBitReader{data: payload}
-	out := make([]byte, 0, totalOrig)
+	out := make([]byte, 0, initCap)
 	hist := make([]yacHistEntry, histSize)
 	histMask := histSize - 1
 	histHead := 0

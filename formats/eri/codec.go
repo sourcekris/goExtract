@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 )
 
 // initTab holds the initial frequency weights for ERI 5.1's binary-interpolative
@@ -206,11 +208,19 @@ func decodeStage1Block(payload []byte, maxBlockLen uint32) ([]byte, int, error) 
 		}
 	}
 
+	if _, err := archiveutil.CheckOutputSize(int64(blockLen), archiveutil.DefaultMaxMemberBytes+65536); err != nil {
+		return nil, 0, fmt.Errorf("eri: %w", err)
+	}
+
 	rd := newRangeDec(payload, 36)
 
 	// Each of the 8 wavelet levels emits exactly blockLen bits -> 8*blockLen bits total.
 	expectedWords := int((uint64(blockLen)*8 + 31) / 32)
-	bitsOut := make([]uint32, 0, expectedWords+2)
+	initWords := expectedWords + 2
+	if initWords > 1<<20 {
+		initWords = 1 << 20
+	}
+	bitsOut := make([]uint32, 0, initWords)
 	var curWord uint32 = 0xFFFFFFFF
 	var bitMask uint32 = 1
 
@@ -443,8 +453,12 @@ func decodeWFC(buf []byte, origSize uint32) ([]byte, byte, bool, error) {
 	score[0] = (step * (step + 1)) / 2
 	var head byte
 
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("eri: %w", err)
+	}
 	maxOut := int(origSize) + 256
-	outBuf := make([]byte, 256, maxOut)
+	outBuf := make([]byte, 256, 256+initCap)
 
 	emitSym := func(sym byte, prevOfSym byte, isHead bool) error {
 		if len(outBuf) >= maxOut {
@@ -808,6 +822,9 @@ func eriChecksum(data []byte) [4]byte {
 
 // decodePayload decompresses one general ERI 5.1 member payload.
 func decodePayload(payload []byte, origSize uint32) ([]byte, error) {
+	if _, err := archiveutil.CheckOutputSize(int64(origSize), 0); err != nil {
+		return nil, fmt.Errorf("eri: %w", err)
+	}
 	if uint32(len(payload)) == origSize {
 		out := make([]byte, len(payload))
 		copy(out, payload)
@@ -901,15 +918,7 @@ func decodePayload(payload []byte, origSize uint32) ([]byte, error) {
 	if hasPostFilter {
 		if postFilter >= 0xF0 {
 			lag := 256 - int(postFilter)
-			out := make([]byte, len(plain))
-			for i := 0; i < len(plain); i++ {
-				var prev byte
-				if i >= lag {
-					prev = out[i-lag]
-				}
-				out[i] = plain[i] + prev
-			}
-			plain = out
+			archiveutil.UndoDelta(plain, lag)
 		} else {
 			unfilterX86(plain, postFilter, excBuf, hasExc)
 		}

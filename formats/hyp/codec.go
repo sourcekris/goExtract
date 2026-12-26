@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 )
 
 // hyperChecksum computes Hyper 2.6's 32-bit rolling add-and-rotate-left checksum
@@ -135,6 +137,11 @@ func decodeHyper(method int, cdata []byte, origSize uint32) ([]byte, error) {
 		return nil, fmt.Errorf("hyp: empty compressed payload for %d-byte file", origSize)
 	}
 
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, fmt.Errorf("hyp: %w", err)
+	}
+
 	d := &hypDecoder{
 		br:       newHypBitReader(cdata),
 		method:   method,
@@ -144,7 +151,7 @@ func decodeHyper(method int, cdata []byte, origSize uint32) ([]byte, error) {
 		numSyms:  0x00FF,
 	}
 
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	maxBlocks := int(origSize)/2 + 64
 	if maxBlocks < 256 {
 		maxBlocks = 256

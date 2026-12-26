@@ -1,6 +1,10 @@
 package ha
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
+)
 
 const (
 	// DefaultASCPosCodes is the sliding-window dictionary size used by HA (31200).
@@ -127,9 +131,17 @@ func DecodeASC(data []byte, expectedLen int64, posCodes int) ([]byte, error) {
 		}
 	}
 
+	initCap := 0
+	if expectedLen >= 0 {
+		var err error
+		initCap, err = archiveutil.CheckOutputSize(expectedLen, 0)
+		if err != nil {
+			return nil, err
+		}
+	}
 	dict := make([]byte, posCodes)
 	dictPos := 0
-	out := make([]byte, 0, expectedLen)
+	out := make([]byte, 0, initCap)
 
 	emitByte := func(b byte) {
 		dict[dictPos] = b
@@ -159,6 +171,9 @@ func DecodeASC(data []byte, expectedLen int64, posCodes int) ([]byte, error) {
 			tv = ac.ThresholdVal(ctab[1] + ces)
 			var l uint16
 			if tv >= ctab[1] {
+				if ces == 0 || ectab[1] == 0 {
+					return nil, fmt.Errorf("asc: corrupt literal escape in stream")
+				}
 				ac.In(ctab[1], ctab[1]+ces, ctab[1]+ces)
 				tv = ac.ThresholdVal(ectab[1])
 				var lt uint16
@@ -240,6 +255,9 @@ func DecodeASC(data []byte, expectedLen int64, posCodes int) ([]byte, error) {
 			tv = ac.ThresholdVal(ltab[1] + les)
 			var l uint16
 			if tv >= ltab[1] {
+				if les == 0 || eltab[1] == 0 {
+					return nil, fmt.Errorf("asc: corrupt length escape in stream")
+				}
 				ac.In(ltab[1], ltab[1]+les, ltab[1]+les)
 				tv = ac.ThresholdVal(eltab[1])
 				l, lt = treeDecode(eltab[:], ascLTCodes, tv)

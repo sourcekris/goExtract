@@ -81,10 +81,11 @@ func init() {
 
 // rkvBitReader implements RKIVE's LSB-first buffered bitstream (0x4914).
 type rkvBitReader struct {
-	data []byte
-	pos  int
-	cur  byte
-	mask byte
+	data    []byte
+	pos     int
+	cur     byte
+	mask    byte
+	overrun int
 }
 
 func newRKVBitReader(data []byte) *rkvBitReader {
@@ -104,6 +105,7 @@ func (b *rkvBitReader) readBit() uint32 {
 	if b.mask == 0 {
 		b.pos++
 		if b.pos >= len(b.data) {
+			b.overrun++
 			if len(b.data) > 0 {
 				b.pos = len(b.data) - 1
 				b.cur = b.data[b.pos]
@@ -2609,6 +2611,9 @@ func (d *rkvStreamDecoder) slide(shift int) {
 
 func (d *rkvStreamDecoder) decodeMore(want int) error {
 	for d.wpos-d.rpos < want {
+		if d.ac.bs.overrun > 64 {
+			return fmt.Errorf("rkv: compressed stream exhausted")
+		}
 		h1 := d.h1(d.wpos)
 		h2 := d.h2(d.wpos)
 		flag := d.flagModel.decode(d.ac)

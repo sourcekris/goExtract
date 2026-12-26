@@ -8,12 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-// Member describes a parsed LHA-style archive member (used by LArc, SAR, PUT, etc.).
+// Member describes a parsed LHA-family archive member (used by LArc, SAR, PUT, PMarc, LHARK/LHA).
 type Member struct {
 	Method      string
 	Name        string
@@ -22,136 +23,281 @@ type Member struct {
 	ModTime     time.Time
 	CRC16       uint16
 	HasCRC      bool
+	OSID        byte
+	IsDir       bool
 	DataOffset  int64
 	HeaderLevel uint8
 }
 
-// ParseLHAMembers parses standard LHA level-0 and level-1 member headers whose
-// 5-byte method IDs are accepted by acceptMethod.
+func isPrintableASCII(b []byte) bool {
+	for _, c := range b {
+		if c < 0x20 || c > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func cleanExtPath(raw []byte) string {
+	var sb strings.Builder
+	for _, b := range raw {
+		if b == 0xff || b == '\\' {
+			sb.WriteByte('/')
+		} else if b >= 0x20 && b <= 0x7e {
+			sb.WriteByte(b)
+		}
+	}
+	return strings.Trim(sb.String(), "/")
+}
+
+func parseExtendedHeaders(r io.ReaderAt, size int64, startOff int64, firstSize uint16, maxEnd int64) (extBytes int64, extFile, extDir string, extTime time.Time, err error) {
+	pos := startOff
+	nextSize := int64(firstSize)
+	for nextSize > 0 {
+		if nextSize < 3 || pos+nextSize > maxEnd || pos+nextSize > size {
+			return 0, "", "", time.Time{}, fmt.Errorf("lha: invalid extended header size %d at offset %d", nextSize, pos)
+		}
+		buf := make([]byte, nextSize)
+		if _, err := r.ReadAt(buf, pos); err != nil {
+			return 0, "", "", time.Time{}, err
+		}
+		extType := buf[0]
+		payload := buf[1 : nextSize-2]
+		switch extType {
+		case 0x01: // filename
+			extFile = strings.TrimSpace(string(bytes.TrimRight(payload, "\x00")))
+		case 0x02: // directory
+			extDir = cleanExtPath(payload)
+		case 0x54: // UNIX timestamp
+			if len(payload) >= 4 {
+				ts := binary.LittleEndian.Uint32(payload[0:4])
+				if ts > 0 {
+					extTime = time.Unix(int64(ts), 0).UTC()
+				}
+			}
+		}
+		extBytes += nextSize
+		pos += nextSize
+		nextSize = int64(binary.LittleEndian.Uint16(buf[nextSize-2:]))
+	}
+	return extBytes, extFile, extDir, extTime, nil
+}
+
+// ParseLHAMembers parses LHA-family level-0, level-1, and level-2 member headers
+// whose 5-byte method IDs are accepted by acceptMethod.
 func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) ([]Member, error) {
 	var members []Member
 	var off int64
 
 	for off < size {
-		var lead [2]byte
-		if _, err := r.ReadAt(lead[:1], off); err != nil {
-			break
-		}
-		hdrSize := int64(lead[0])
-		if hdrSize == 0 {
-			// Standard LHA end-of-archive marker.
-			break
-		}
-		if off+2+hdrSize > size {
-			return nil, fmt.Errorf("lha: truncated member header at offset %d", off)
-		}
-		if _, err := r.ReadAt(lead[:], off); err != nil {
-			return nil, err
-		}
-		wantSum := lead[1]
-
-		hdr := make([]byte, hdrSize)
-		if _, err := r.ReadAt(hdr, off+2); err != nil {
-			return nil, err
-		}
-		if len(hdr) < 20 {
-			return nil, fmt.Errorf("lha: member header too short (%d bytes)", len(hdr))
-		}
-
-		// Verify 8-bit header checksum (level 0 & level 1).
-		hlev := hdr[18]
-		if hlev > 1 {
-			return nil, fmt.Errorf("lha: unsupported header level %d", hlev)
-		}
-		var sum byte
-		for _, b := range hdr {
-			sum += b
-		}
-		if sum != wantSum {
-			return nil, fmt.Errorf("lha: header checksum mismatch at offset %d (got 0x%02x, want 0x%02x)", off, sum, wantSum)
-		}
-
-		method := string(hdr[0:5])
-		if acceptMethod != nil && !acceptMethod(method) {
-			return nil, fmt.Errorf("lha: unexpected method %q", method)
-		}
-
-		packed := int64(binary.LittleEndian.Uint32(hdr[5:9]))
-		orig := int64(binary.LittleEndian.Uint32(hdr[9:13]))
-		// LHA stores DOS time in low 16 bits, DOS date in high 16 bits.
-		dosTime := binary.LittleEndian.Uint16(hdr[13:15])
-		dosDate := binary.LittleEndian.Uint16(hdr[15:17])
-		modTime := archtime.FromDOSParts(dosDate, dosTime)
-
-		fnLen := int(hdr[19])
-		if 20+fnLen > len(hdr) {
-			return nil, fmt.Errorf("lha: filename length %d exceeds header", fnLen)
-		}
-		name := string(bytes.TrimRight(hdr[20:20+fnLen], "\x00"))
-		var crcVal uint16
-		hasCRC := false
-		if 20+fnLen+2 <= len(hdr) {
-			crcVal = binary.LittleEndian.Uint16(hdr[20+fnLen : 22+fnLen])
-			hasCRC = true
-		}
-
-		dataOff := off + 2 + hdrSize
-		if hlev == 1 {
-			// Walk chained extended headers; in level-1, packed includes extended header bytes.
-			if 20+fnLen+5 > len(hdr) {
-				return nil, fmt.Errorf("lha: truncated level-1 header")
+		var peek [26]byte
+		rem := size - off
+		if rem == 1 {
+			if _, err := r.ReadAt(peek[:1], off); err != nil {
+				break
 			}
-			extSize := int64(binary.LittleEndian.Uint16(hdr[len(hdr)-2:]))
-			var dirName, extFileName string
-			for extSize > 0 {
-				if extSize < 3 || dataOff+extSize > size || packed < extSize {
-					return nil, fmt.Errorf("lha: invalid extended header size %d", extSize)
+			if peek[0] == 0 {
+				break
+			}
+			return nil, fmt.Errorf("lha: trailing byte 0x%02x at offset %d", peek[0], off)
+		}
+		toRead := int64(len(peek))
+		if rem < toRead {
+			toRead = rem
+		}
+		if _, err := r.ReadAt(peek[:toRead], off); err != nil {
+			return nil, err
+		}
+
+		// Standard LHA archive terminator is a single 0x00 byte (or 0x00 0x00 for level 2).
+		if peek[0] == 0 {
+			break
+		}
+		if toRead < 22 {
+			return nil, fmt.Errorf("lha: truncated header at offset %d", off)
+		}
+
+		method := string(peek[2:7])
+		if acceptMethod != nil && !acceptMethod(method) {
+			return nil, fmt.Errorf("lha: unexpected method %q at offset %d", method, off)
+		}
+
+		hlev := peek[20]
+		switch hlev {
+		case 0, 1:
+			hdrSize := int64(peek[0])
+			wantSum := peek[1]
+			if hdrSize < 20 || off+2+hdrSize > size {
+				return nil, fmt.Errorf("lha: invalid level-%d header size %d at offset %d", hlev, hdrSize, off)
+			}
+			hdr := make([]byte, hdrSize)
+			if _, err := r.ReadAt(hdr, off+2); err != nil {
+				return nil, err
+			}
+			var sum byte
+			for _, b := range hdr {
+				sum += b
+			}
+			if sum != wantSum {
+				return nil, fmt.Errorf("lha: header checksum mismatch at offset %d (got 0x%02x, want 0x%02x)", off, sum, wantSum)
+			}
+
+			fnLen := int(hdr[19])
+			if hlev == 0 {
+				if fnLen == 0 || int64(20+fnLen) > hdrSize {
+					return nil, fmt.Errorf("lha: invalid level-0 filename length %d", fnLen)
 				}
-				extBuf := make([]byte, extSize)
-				if _, err := r.ReadAt(extBuf, dataOff); err != nil {
+			} else {
+				if int64(25+fnLen) > hdrSize {
+					return nil, fmt.Errorf("lha: invalid level-1 filename length %d", fnLen)
+				}
+			}
+
+			fnBytes := bytes.TrimRight(hdr[20:20+fnLen], "\x00")
+			if !isPrintableASCII(fnBytes) {
+				return nil, fmt.Errorf("lha: non-printable filename at offset %d", off)
+			}
+
+			// Reject CAR headers (CAR stores 0x00 0x00 trailer at hdr[23+hdr[13]..24+hdr[13]]
+			// and does not use LHA level-0/1 DOS date/time layout).
+			if hlev == 0 && int64(20+fnLen) != hdrSize && int64(22+fnLen) != hdrSize && int64(23+fnLen) != hdrSize && int64(24+fnLen) != hdrSize {
+				if int64(25+int(hdr[13])) == hdrSize && hdr[13] > 0 && hdr[23+int(hdr[13])] == 0 && hdr[24+int(hdr[13])] == 0 {
+					return nil, fmt.Errorf("lha: CAR header layout detected")
+				}
+			}
+
+			packed := int64(binary.LittleEndian.Uint32(hdr[5:9]))
+			orig := int64(binary.LittleEndian.Uint32(hdr[9:13]))
+			dosTime := binary.LittleEndian.Uint16(hdr[13:15])
+			dosDate := binary.LittleEndian.Uint16(hdr[15:17])
+			modTime := archtime.FromDOSParts(dosDate, dosTime)
+
+			var crcVal uint16
+			hasCRC := false
+			if 20+fnLen+2 <= len(hdr) {
+				crcVal = binary.LittleEndian.Uint16(hdr[20+fnLen : 22+fnLen])
+				hasCRC = true
+			}
+			var osID byte
+			if 22+fnLen < len(hdr) {
+				osID = hdr[22+fnLen]
+			}
+
+			name := strings.ReplaceAll(string(fnBytes), "\\", "/")
+			dataOff := off + 2 + hdrSize
+
+			if hlev == 1 {
+				nextExt := binary.LittleEndian.Uint16(hdr[hdrSize-2 : hdrSize])
+				extLen, extFile, extDir, extTime, err := parseExtendedHeaders(r, size, dataOff, nextExt, size)
+				if err != nil {
 					return nil, err
 				}
-				extType := extBuf[0]
-				payload := extBuf[1 : len(extBuf)-2]
-				switch extType {
-				case 0x01:
-					extFileName = string(bytes.TrimRight(payload, "\x00"))
-				case 0x02:
-					dirName = strings.ReplaceAll(string(payload), "\xff", "/")
+				if extLen > packed {
+					return nil, fmt.Errorf("lha: extended headers exceed skip size at offset %d", off)
 				}
-				dataOff += extSize
-				packed -= extSize
-				extSize = int64(binary.LittleEndian.Uint16(extBuf[len(extBuf)-2:]))
+				dataOff += extLen
+				packed -= extLen
+				if extFile != "" {
+					name = extFile
+				}
+				if extDir != "" {
+					if name != "" {
+						name = extDir + "/" + name
+					} else {
+						name = extDir
+					}
+				}
+				if !extTime.IsZero() {
+					modTime = extTime
+				}
 			}
-			if extFileName != "" {
-				name = extFileName
+
+			name = finalizeMemberName(name)
+			if name == "" {
+				return nil, fmt.Errorf("lha: empty filename at offset %d", off)
 			}
-			if dirName != "" {
-				name = strings.TrimRight(dirName, "/") + "/" + name
+			if dataOff+packed > size {
+				return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
 			}
-		}
 
-		// Clean trailing dot from DOS empty-extension names (e.g. "0." in SAR).
-		if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
-			name = strings.TrimSuffix(name, ".")
-		}
+			isDir := method == "-lhd-"
+			members = append(members, Member{
+				Method:      method,
+				Name:        name,
+				PackedSize:  packed,
+				OrigSize:    orig,
+				ModTime:     modTime,
+				CRC16:       crcVal,
+				HasCRC:      hasCRC && !isDir,
+				OSID:        osID,
+				IsDir:       isDir,
+				DataOffset:  dataOff,
+				HeaderLevel: hlev,
+			})
+			off = dataOff + packed
 
-		if dataOff+packed > size {
-			return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
-		}
+		case 2:
+			if toRead < 26 {
+				return nil, fmt.Errorf("lha: truncated level-2 header at offset %d", off)
+			}
+			totalHdrSize := int64(binary.LittleEndian.Uint16(peek[0:2]))
+			if totalHdrSize < 26 || off+totalHdrSize > size {
+				return nil, fmt.Errorf("lha: invalid level-2 header size %d at offset %d", totalHdrSize, off)
+			}
+			packed := int64(binary.LittleEndian.Uint32(peek[7:11]))
+			orig := int64(binary.LittleEndian.Uint32(peek[11:15]))
+			unixTS := binary.LittleEndian.Uint32(peek[15:19])
+			crcVal := binary.LittleEndian.Uint16(peek[21:23])
+			osID := peek[23]
+			nextExt := binary.LittleEndian.Uint16(peek[24:26])
 
-		members = append(members, Member{
-			Method:      method,
-			Name:        name,
-			PackedSize:  packed,
-			OrigSize:    orig,
-			ModTime:     modTime,
-			CRC16:       crcVal,
-			HasCRC:      hasCRC,
-			DataOffset:  dataOff,
-			HeaderLevel: hlev,
-		})
-		off = dataOff + packed
+			var modTime time.Time
+			if unixTS > 0 {
+				modTime = time.Unix(int64(unixTS), 0).UTC()
+			}
+			_, extFile, extDir, extTime, err := parseExtendedHeaders(r, size, off+26, nextExt, off+totalHdrSize)
+			if err != nil {
+				return nil, err
+			}
+			if !extTime.IsZero() {
+				modTime = extTime
+			}
+			name := extFile
+			if extDir != "" {
+				if name != "" {
+					name = extDir + "/" + name
+				} else {
+					name = extDir
+				}
+			}
+			name = finalizeMemberName(name)
+			if name == "" {
+				return nil, fmt.Errorf("lha: empty level-2 filename at offset %d", off)
+			}
+			dataOff := off + totalHdrSize
+			if dataOff+packed > size {
+				return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
+			}
+
+			isDir := method == "-lhd-"
+			members = append(members, Member{
+				Method:      method,
+				Name:        name,
+				PackedSize:  packed,
+				OrigSize:    orig,
+				ModTime:     modTime,
+				CRC16:       crcVal,
+				HasCRC:      !isDir,
+				OSID:        osID,
+				IsDir:       isDir,
+				DataOffset:  dataOff,
+				HeaderLevel: 2,
+			})
+			off = dataOff + packed
+
+		default:
+			return nil, fmt.Errorf("lha: unsupported header level %d at offset %d", hlev, off)
+		}
 	}
 
 	if len(members) == 0 {
@@ -160,13 +306,94 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 	return members, nil
 }
 
-// ExtractMember decodes a single LHA-family member and verifies its CRC-16/ARC.
+func finalizeMemberName(name string) string {
+	name = strings.Trim(strings.ReplaceAll(name, "\\", "/"), "/")
+	// Clean trailing dot from DOS empty-extension names (e.g. "0." in SAR).
+	if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
+		name = strings.TrimSuffix(name, ".")
+	}
+	return name
+}
+
+// MembersToEntries converts parsed LHA-family members to standard format.Entry values.
+func MembersToEntries(members []Member) []format.Entry {
+	out := make([]format.Entry, len(members))
+	for i, m := range members {
+		out[i] = format.Entry{
+			Name:           m.Name,
+			Size:           m.OrigSize,
+			CompressedSize: m.PackedSize,
+			ModTime:        m.ModTime,
+			IsDir:          m.IsDir,
+			Method:         strings.TrimSpace(m.Method),
+			CRC:            uint32(m.CRC16),
+			HasCRC:         m.HasCRC && !m.IsDir,
+		}
+	}
+	return out
+}
+
+// ProbeArchive probes a standard LHA-header-based archive format.
+func ProbeArchive(r io.ReaderAt, size int64, acceptMethod func(string) bool) format.ProbeResult {
+	if size < 22 {
+		return format.ProbeResult{}
+	}
+	if _, err := ParseLHAMembers(r, size, acceptMethod); err != nil {
+		return format.ProbeResult{}
+	}
+	return format.ProbeResult{Confidence: format.ConfidenceExact}
+}
+
+// ListArchive lists entries in an LHA-header-based archive format.
+func ListArchive(r io.ReaderAt, size int64, acceptMethod func(string) bool) ([]format.Entry, error) {
+	members, err := ParseLHAMembers(r, size, acceptMethod)
+	if err != nil {
+		return nil, err
+	}
+	return MembersToEntries(members), nil
+}
+
+// ExtractArchive parses and extracts all members of an LHA-header-based archive.
+func ExtractArchive(r io.ReaderAt, size int64, sink format.EntrySink, acceptMethod func(string) bool) error {
+	members, err := ParseLHAMembers(r, size, acceptMethod)
+	if err != nil {
+		return err
+	}
+	for _, m := range members {
+		if err := ExtractMember(r, m, sink); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ExtractMember decodes a single LHA-family member and verifies its size and CRC-16/ARC.
 func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
+	if m.IsDir {
+		return sink.WriteEntry(format.Entry{
+			Name:    m.Name,
+			ModTime: m.ModTime,
+			IsDir:   true,
+			Method:  strings.TrimSpace(m.Method),
+		}, nil)
+	}
+
+	initCap, err := archiveutil.CheckOutputSize(m.OrigSize, 0)
+	if err != nil {
+		return fmt.Errorf("lha: %q: %w", m.Name, err)
+	}
+
 	sr := io.NewSectionReader(r, m.DataOffset, m.PackedSize)
 	var out bytes.Buffer
+	if initCap > 0 {
+		out.Grow(initCap)
+	}
 
 	switch m.Method {
 	case "-lh0-", "-lz4-", "-lZ0-", " LH0 ", "-pm0-":
+		if m.PackedSize != m.OrigSize {
+			return fmt.Errorf("lha: stored size mismatch for %q (%d != %d)", m.Name, m.PackedSize, m.OrigSize)
+		}
 		if _, err := io.Copy(&out, sr); err != nil {
 			return err
 		}
@@ -199,6 +426,9 @@ func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
 	}
 
 	raw := out.Bytes()
+	if int64(len(raw)) != m.OrigSize {
+		return fmt.Errorf("lha: decoded size mismatch for %q (got %d, want %d)", m.Name, len(raw), m.OrigSize)
+	}
 	if m.HasCRC {
 		if got := crc16.ChecksumARC(raw); got != m.CRC16 {
 			return fmt.Errorf("lha: CRC-16 mismatch for %q (expected %04X, got %04X)", m.Name, m.CRC16, got)

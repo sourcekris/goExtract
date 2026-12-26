@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
@@ -197,11 +198,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 	}
 
 	for _, m := range members {
-		raw := make([]byte, m.compSize)
-		if m.compSize > 0 {
-			if _, err := r.ReadAt(raw, m.dataOff); err != nil {
-				return fmt.Errorf("micrognosis: read %s: %w", m.name, err)
-			}
+		if _, err := archiveutil.CheckOutputSize(int64(m.origSize), 0); err != nil {
+			return fmt.Errorf("micrognosis: %s: %w", m.name, err)
+		}
+		raw, err := archiveutil.ReadSlice(r, size, m.dataOff, int64(m.compSize))
+		if err != nil {
+			return fmt.Errorf("micrognosis: read %s: %w", m.name, err)
 		}
 
 		// MAR stores the CRC-16/ARC of the compressed stream payload.
@@ -398,9 +400,13 @@ func decodeAH0(src []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 && len(src) == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	t := newAHTree()
 	br := bitreader.NewMSB(bytes.NewReader(src))
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 
 	for {
 		cur := ahRootNode
@@ -484,6 +490,10 @@ func decodeHF0(src []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 && len(src) == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	counts, pos, err := readNelsonCounts(src)
 	if err != nil {
 		return nil, err
@@ -523,7 +533,7 @@ func decodeHF0(src []byte, origSize uint32) ([]byte, error) {
 	root := nextFree - 1
 
 	br := bitreader.NewMSB(bytes.NewReader(src[pos:]))
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	for {
 		node := root
 		for node > marEOF {
@@ -553,6 +563,10 @@ func decodeHF0(src []byte, origSize uint32) ([]byte, error) {
 func decodeARI(src []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 && len(src) == 0 {
 		return nil, nil
+	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
 	}
 	counts, pos, err := readNelsonCounts(src)
 	if err != nil {
@@ -586,7 +600,7 @@ func decodeARI(src []byte, origSize uint32) ([]byte, error) {
 	low := uint16(0)
 	high := uint16(0xFFFF)
 
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	for {
 		rng := uint32(high-low) + 1
 		count := ((uint32(code-low)+1)*scale - 1) / rng

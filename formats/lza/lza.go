@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/formats/lzz"
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -255,8 +256,11 @@ func parseLZA(r io.ReaderAt, size int64) (*parsedLZA, error) {
 }
 
 func decodeV1LZSS(in []byte, origSize int) ([]byte, error) {
+	out, err := archiveutil.AllocOutput(int64(origSize))
+	if err != nil {
+		return nil, err
+	}
 	var ring [4096]byte
-	out := make([]byte, origSize)
 	i, at, r := 0, 0, 0
 	var flags uint32
 	for i < len(in) {

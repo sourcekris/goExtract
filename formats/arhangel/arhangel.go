@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	hacodec "github.com/sourcekris/goExtract/pkg/codec/ha"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -298,11 +299,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			return fmt.Errorf("arhangel: specialized predictor %d for %q is not yet supported", it.predictor, it.name)
 		}
 
-		cdata := make([]byte, it.compSize)
-		if it.compSize > 0 {
-			if _, err := r.ReadAt(cdata, it.dataOffset); err != nil {
-				return fmt.Errorf("arhangel: read %q: %w", it.name, err)
-			}
+		if _, err := archiveutil.CheckOutputSize(it.origSize, 0); err != nil {
+			return fmt.Errorf("arhangel: %q: %w", it.name, err)
+		}
+		cdata, err := archiveutil.ReadSlice(r, size, it.dataOffset, it.compSize)
+		if err != nil {
+			return fmt.Errorf("arhangel: read %q: %w", it.name, err)
 		}
 
 		var raw []byte
@@ -330,10 +332,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 
 		// Simple delta-N predictor restoration (1..4).
 		if it.predictor >= 1 && it.predictor <= 4 {
-			step := int(it.predictor)
-			for i := step; i < len(raw); i++ {
-				raw[i] += raw[i-step]
-			}
+			archiveutil.UndoDelta(raw, int(it.predictor))
 		}
 
 		if got := crc32.ChecksumIEEE(raw); got != it.crc32 {

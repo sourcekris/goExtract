@@ -11,7 +11,8 @@ import (
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-// ErrPathTraversal is returned when an archive entry attempts to escape the destination directory.
+// ErrPathTraversal is returned when an archive entry attempts to escape the destination directory
+// or uses unsafe filesystem constructs (NTFS ADS colons, symlink traversal, empty/dot-only names).
 var ErrPathTraversal = errors.New("unsafe archive entry path escapes destination directory")
 
 // Result summarizes an extraction or test run.
@@ -22,7 +23,8 @@ type Result struct {
 }
 
 // SafeSink implements format.EntrySink with Zip-Slip path sanitization,
-// overwrite protection, optional flattening, and --test dry-run support.
+// symlink traversal checks, atomic file writes, overwrite protection,
+// optional flattening, and --test dry-run support.
 type SafeSink struct {
 	DestDir   string
 	Overwrite bool
@@ -58,9 +60,26 @@ func NewSafeSink(opts format.ExtractOptions, logOut io.Writer) (*SafeSink, error
 	}, nil
 }
 
+func isWindowsReservedName(seg string) bool {
+	stem := seg
+	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
+		stem = stem[:dot]
+	}
+	stem = strings.TrimRight(stem, " ")
+	switch strings.ToUpper(stem) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	default:
+		return false
+	}
+}
+
 // SanitizePath validates and cleans an archive entry path relative to destDir.
 // It normalizes backslashes, strips Windows drive letters and leading slashes,
-// rejects any ".." traversal escaping destDir, and rejects null bytes.
+// rejects ".." traversal, null bytes, NTFS ADS colons, and dot/space-only segments,
+// and prefixes "_" onto Windows reserved DOS device names.
 func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	if strings.ContainsRune(rawName, '\x00') {
 		return "", fmt.Errorf("%w: contains null byte", ErrPathTraversal)
@@ -77,8 +96,7 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	// Strip leading slashes.
 	normalized = strings.TrimLeft(normalized, "/")
 
-	// Reject any explicit parent-directory path segments before cleaning so
-	// inputs like "../evil" or "a/../../evil" are always caught explicitly.
+	// Validate each path segment explicitly before joining.
 	parts := strings.Split(normalized, "/")
 	cleanParts := make([]string, 0, len(parts))
 	for _, p := range parts {
@@ -87,6 +105,15 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 		}
 		if p == ".." {
 			return "", fmt.Errorf("%w: %q", ErrPathTraversal, rawName)
+		}
+		if strings.ContainsRune(p, ':') {
+			return "", fmt.Errorf("%w: colon in path segment %q", ErrPathTraversal, rawName)
+		}
+		if strings.TrimRight(p, " .") == "" {
+			return "", fmt.Errorf("%w: invalid dot/space segment %q", ErrPathTraversal, rawName)
+		}
+		if isWindowsReservedName(p) {
+			p = "_" + p
 		}
 		cleanParts = append(cleanParts, p)
 	}
@@ -115,6 +142,32 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	return target, nil
 }
 
+// checkNoSymlinks verifies that no existing path component inside absDest along target is a symlink.
+func checkNoSymlinks(absDest, target string) error {
+	rel, err := filepath.Rel(absDest, target)
+	if err != nil {
+		return err
+	}
+	cur := absDest
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: symlink component %q", ErrPathTraversal, cur)
+		}
+	}
+	return nil
+}
+
 // WriteEntry writes a single archive entry safely to disk (or drains into io.Discard in TestOnly mode).
 func (s *SafeSink) WriteEntry(entry format.Entry, r io.Reader) error {
 	target, err := SanitizePath(s.DestDir, entry.Name, s.Flatten)
@@ -136,6 +189,10 @@ func (s *SafeSink) WriteEntry(entry format.Entry, r io.Reader) error {
 			fmt.Fprintf(s.LogOut, "  OK: %s (%d bytes)\n", entry.Name, n)
 		}
 		return nil
+	}
+
+	if err := checkNoSymlinks(s.DestDir, target); err != nil {
+		return err
 	}
 
 	if entry.IsDir {
@@ -161,26 +218,42 @@ func (s *SafeSink) WriteEntry(entry format.Entry, r io.Reader) error {
 		}
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	parentDir := filepath.Dir(target)
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
 		return fmt.Errorf("create parent dir for %q: %w", entry.Name, err)
 	}
 
-	f, err := os.Create(target)
+	// Write to a sibling temp file first and rename into place only on clean completion,
+	// so mid-stream decompression/CRC errors never leave partial files or clobber existing ones.
+	tmpFile, err := os.CreateTemp(parentDir, ".goextract-*")
 	if err != nil {
-		return fmt.Errorf("create %q: %w", entry.Name, err)
+		return fmt.Errorf("create temp file for %q: %w", entry.Name, err)
 	}
+	tmpPath := tmpFile.Name()
 
 	var n int64
 	if r != nil {
-		n, err = io.Copy(f, r)
+		n, err = io.Copy(tmpFile, r)
 	}
-	closeErr := f.Close()
+	closeErr := tmpFile.Close()
 	if err != nil {
-		_ = os.Remove(target)
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("write %q: %w", entry.Name, err)
 	}
 	if closeErr != nil {
+		_ = os.Remove(tmpPath)
 		return fmt.Errorf("close %q: %w", entry.Name, closeErr)
+	}
+
+	if err := os.Rename(tmpPath, target); err != nil {
+		if s.Overwrite {
+			_ = os.Chmod(target, 0o644)
+			err = os.Rename(tmpPath, target)
+		}
+		if err != nil {
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("commit %q: %w", entry.Name, err)
+		}
 	}
 
 	if !entry.ModTime.IsZero() {

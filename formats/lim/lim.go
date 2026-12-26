@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -383,13 +384,17 @@ func decodeLIMLZ(src []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 
 	br := bitreader.NewMSB(bytes.NewReader(src))
 	var ring [limWinSize]byte
 	var predLen [limWinSize]byte
 	di := 0
 
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	flush := func(n int) {
 		if n <= 0 {
 			return

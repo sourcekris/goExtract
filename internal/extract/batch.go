@@ -141,6 +141,30 @@ func ExtractDir(srcDir string, bopts BatchOptions) (BatchSummary, error) {
 		}
 
 		summary.Processed++
+
+		preMatch, preErr := identify.IdentifyFile(p, bopts.ForceFormat)
+		if preErr != nil {
+			fmt.Fprintf(bopts.ErrOut, "%s: %v\n", p, preErr)
+			summary.Failed++
+			return nil
+		}
+		switch preMatch.Kind {
+		case identify.KindUnknown:
+			if bopts.Verbose {
+				fmt.Fprintf(bopts.Out, "Skipping unrecognized file: %s\n", p)
+			}
+			summary.Skipped++
+			return nil
+		case identify.KindSystemPackage:
+			fmt.Fprintf(bopts.ErrOut, "%s (%s): unsupported common system package format\n", p, preMatch.Name)
+			summary.Failed++
+			return nil
+		case identify.KindUnsupportedLegacy:
+			fmt.Fprintf(bopts.ErrOut, "%s: identified as %s (native extractor not yet implemented)\n", p, preMatch.Name)
+			summary.Failed++
+			return nil
+		}
+
 		targetDir := absDest
 		if bopts.CreateSubfolders {
 			stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))

@@ -118,6 +118,38 @@ func TestCLIExtractIdentifyListTest(t *testing.T) {
 	if string(gotMW) != "MWSQUEEZE" {
 		t.Fatalf("mw content = %q, want MWSQUEEZE", string(gotMW))
 	}
+
+	// 6. identify -f mw on headerless archive, multi-file list, and extract -o short overwrite flag.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"identify", "-f", "mw", mwPath}, &out, &errOut); code != 0 {
+		t.Fatalf("identify -f mw failed (code=%d): %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "id=mw") {
+		t.Fatalf("identify -f mw output = %q, want id=mw", out.String())
+	}
+
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"list", noExtPath, noExtPath}, &out, &errOut); code != 0 {
+		t.Fatalf("multi-archive list failed (code=%d): %s", code, errOut.String())
+	}
+	if strings.Count(out.String(), "Zip-Archiv (ZAR)") != 2 {
+		t.Fatalf("expected 2 archive listings, got:\n%s", out.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(destDir, "0"), []byte("OLD"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"extract", "-o", "-d", destDir, noExtPath}, &out, &errOut); code != 0 {
+		t.Fatalf("extract -o failed (code=%d): %s", code, errOut.String())
+	}
+	got, err = os.ReadFile(filepath.Join(destDir, "0"))
+	if err != nil || string(got) != "ZAR" {
+		t.Fatalf("extract -o content = (%q, %v), want ZAR", string(got), err)
+	}
 }
 
 func TestCLISystemPackageMessage(t *testing.T) {
@@ -182,5 +214,8 @@ func TestCLIBatchExtract(t *testing.T) {
 	bGot, err := os.ReadFile(filepath.Join(destDir, "b", "0"))
 	if err != nil || string(bGot) != "NSK" {
 		t.Fatalf("b/0 = (%q, %v), want NSK", string(bGot), err)
+	}
+	if _, err := os.Stat(filepath.Join(destDir, "notes")); !os.IsNotExist(err) {
+		t.Fatalf("expected no empty subfolder for skipped non-archive notes.txt, stat err=%v", err)
 	}
 }

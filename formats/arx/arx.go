@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
@@ -161,6 +162,8 @@ func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]for
 			CompressedSize: m.packedSize,
 			ModTime:        m.modTime,
 			Method:         method,
+			CRC:            uint32(m.crcLowReported),
+			HasCRC:         !m.uncompressed,
 		}
 	}
 	return out, nil
@@ -173,8 +176,15 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 	}
 
 	for _, m := range members {
+		initCap, err := archiveutil.CheckOutputSize(m.origSize, 0)
+		if err != nil {
+			return fmt.Errorf("arx: %q: %w", m.name, err)
+		}
 		sr := io.NewSectionReader(r, m.dataOffset, m.packedSize)
 		var out bytes.Buffer
+		if initCap > 0 {
+			out.Grow(initCap)
+		}
 		method := "-lh1-"
 
 		if m.uncompressed {
@@ -189,6 +199,9 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		}
 
 		raw := out.Bytes()
+		if int64(len(raw)) != m.origSize {
+			return fmt.Errorf("arx: decoded size mismatch for %q (got %d, want %d)", m.name, len(raw), m.origSize)
+		}
 		calcCRC := crc16.ChecksumARC(raw)
 		if !m.uncompressed && byte(calcCRC&0xff) != m.crcLowReported {
 			return fmt.Errorf("arx: CRC-16 low-byte mismatch for %q (expected 0x%02X, got 0x%02X)", m.name, m.crcLowReported, byte(calcCRC&0xff))

@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -226,8 +227,12 @@ func paqWordChecksum(data []byte) uint32 {
 
 // decodeStored reverses oPAQue's word-XOR obfuscation and computes its checksum
 // in 0xFF00-byte chunks (PAQ.EXE @ 0x28CE..0x29B4, 0x14BE).
-func decodeStored(raw []byte, origSize uint32, xorKey uint16) ([]byte, uint32) {
-	out := make([]byte, 0, origSize)
+func decodeStored(raw []byte, origSize uint32, xorKey uint16) ([]byte, uint32, error) {
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]byte, 0, initCap)
 	var bx, dx uint16
 	rem := int(origSize)
 	pos := 0
@@ -237,6 +242,9 @@ func decodeStored(raw []byte, origSize uint32, xorKey uint16) ([]byte, uint32) {
 			chunk = paqStoreChunkSize
 		}
 		readLen := (chunk + 1) &^ 1
+		if pos+readLen > len(raw) {
+			return nil, 0, io.ErrUnexpectedEOF
+		}
 		ax := xorKey
 		buf := make([]byte, readLen)
 		copy(buf, raw[pos:pos+readLen])
@@ -257,7 +265,7 @@ func decodeStored(raw []byte, origSize uint32, xorKey uint16) ([]byte, uint32) {
 		out = append(out, buf[:chunk]...)
 		rem -= chunk
 	}
-	return out, uint32(bx) | (uint32(dx) << 16)
+	return out, uint32(bx) | (uint32(dx) << 16), nil
 }
 
 type paqLZWNode struct {
@@ -272,6 +280,10 @@ type paqLZWNode struct {
 // decodePAQLZW implements oPAQue's 12-bit leaf-pruning LZW decoder
 // (PAQ.EXE @ 0x3017..0x33DC).
 func decodePAQLZW(src []byte, origSize uint32) ([]byte, error) {
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	var nodes [paqMaxNodes]paqLZWNode
 	for i := 0; i < 256; i++ {
 		nodes[i].active = true
@@ -303,7 +315,7 @@ func decodePAQLZW(src []byte, origSize uint32) ([]byte, error) {
 		return c, nil
 	}
 
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	stack := make([]byte, 0, paqMaxNodes)
 
 	emitString := func(code uint16) (byte, error) {
@@ -461,18 +473,22 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 			continue
 		}
 
-		raw := make([]byte, m.compSize)
-		if m.compSize > 0 {
-			if _, err := r.ReadAt(raw, m.dataOff); err != nil {
-				return fmt.Errorf("paq: read %s: %w", m.name, err)
-			}
+		if _, err := archiveutil.CheckOutputSize(int64(m.origSize), 0); err != nil {
+			return fmt.Errorf("paq: %s: %w", m.name, err)
+		}
+		raw, err := archiveutil.ReadSlice(r, size, m.dataOff, int64(m.compSize))
+		if err != nil {
+			return fmt.Errorf("paq: read %s: %w", m.name, err)
 		}
 
 		var data []byte
 		var gotSum uint32
 		switch m.tag {
 		case paqTagStored:
-			data, gotSum = decodeStored(raw, m.origSize, xorKey)
+			data, gotSum, err = decodeStored(raw, m.origSize, xorKey)
+			if err != nil {
+				return fmt.Errorf("paq: decode %s: %w", m.name, err)
+			}
 		case paqTagLZW:
 			gotSum = paqWordChecksum(raw)
 			if gotSum != m.checksum {

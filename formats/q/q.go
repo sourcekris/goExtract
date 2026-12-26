@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -76,29 +77,41 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 	}
 }
 
-func readVarString(data []byte, pos *int) (string, error) {
-	if *pos >= len(data) {
+func readVarString(r io.ReaderAt, size int64, pos *int64) (string, error) {
+	if *pos >= size {
 		return "", errors.New("q: truncated string length")
 	}
-	first := data[*pos]
+	var b0 [1]byte
+	if _, err := r.ReadAt(b0[:], *pos); err != nil {
+		return "", err
+	}
 	*pos++
-	var n int
-	if first < 128 {
-		n = int(first)
+	var n int64
+	if b0[0] < 128 {
+		n = int64(b0[0])
 	} else {
-		if *pos >= len(data) {
+		if *pos >= size {
 			return "", errors.New("q: truncated 2-byte string length")
 		}
-		second := data[*pos]
+		var b1 [1]byte
+		if _, err := r.ReadAt(b1[:], *pos); err != nil {
+			return "", err
+		}
 		*pos++
-		n = (int(first&0x7f) << 8) | int(second)
+		n = (int64(b0[0]&0x7f) << 8) | int64(b1[0])
 	}
-	if *pos+n > len(data) {
+	if *pos+n > size {
 		return "", errors.New("q: string exceeds archive bounds")
 	}
-	s := string(data[*pos : *pos+n])
+	if n == 0 {
+		return "", nil
+	}
+	buf := make([]byte, int(n))
+	if _, err := r.ReadAt(buf, *pos); err != nil {
+		return "", err
+	}
 	*pos += n
-	return s, nil
+	return string(buf), nil
 }
 
 func parseArchive(r io.ReaderAt, size int64) (*qArchive, error) {
@@ -123,17 +136,16 @@ func parseArchive(r io.ReaderAt, size int64) (*qArchive, error) {
 	if numFiles == 0 || windowBits < 10 || windowBits > 21 {
 		return nil, fmt.Errorf("q: invalid header parameters (files=%d, windowBits=%d)", numFiles, windowBits)
 	}
-
-	// Read directory table (cap scan to archive size).
-	raw := make([]byte, size)
-	if _, err := r.ReadAt(raw, 0); err != nil {
-		return nil, err
+	// Each file entry requires at least 11 bytes (1B name len + >=1B name + 1B comment len + 8B metadata).
+	if int64(numFiles)*11 > size-8 {
+		return nil, fmt.Errorf("q: file count %d exceeds archive bounds", numFiles)
 	}
 
-	pos := 8
+	pos := int64(8)
 	files := make([]qFile, 0, numFiles)
+	var meta [8]byte
 	for i := 0; i < numFiles; i++ {
-		name, err := readVarString(raw, &pos)
+		name, err := readVarString(r, size, &pos)
 		if err != nil {
 			return nil, fmt.Errorf("q: entry %d name: %w", i, err)
 		}
@@ -145,16 +157,19 @@ func parseArchive(r io.ReaderAt, size int64) (*qArchive, error) {
 				return nil, fmt.Errorf("q: entry %d non-printable filename byte 0x%02x", i, c)
 			}
 		}
-		comment, err := readVarString(raw, &pos)
+		comment, err := readVarString(r, size, &pos)
 		if err != nil {
 			return nil, fmt.Errorf("q: entry %d comment: %w", i, err)
 		}
-		if pos+8 > len(raw) {
+		if pos+8 > size {
 			return nil, fmt.Errorf("q: entry %d truncated metadata", i)
 		}
-		fsize := binary.LittleEndian.Uint32(raw[pos : pos+4])
-		dosTime := binary.LittleEndian.Uint16(raw[pos+4 : pos+6])
-		dosDate := binary.LittleEndian.Uint16(raw[pos+6 : pos+8])
+		if _, err := r.ReadAt(meta[:], pos); err != nil {
+			return nil, err
+		}
+		fsize := binary.LittleEndian.Uint32(meta[0:4])
+		dosTime := binary.LittleEndian.Uint16(meta[4:6])
+		dosDate := binary.LittleEndian.Uint16(meta[6:8])
 		pos += 8
 
 		files = append(files, qFile{
@@ -165,7 +180,7 @@ func parseArchive(r io.ReaderAt, size int64) (*qArchive, error) {
 		})
 	}
 
-	if int64(pos) > size {
+	if pos > size {
 		return nil, errors.New("q: header extends past EOF")
 	}
 
@@ -175,7 +190,7 @@ func parseArchive(r io.ReaderAt, size int64) (*qArchive, error) {
 		windowBits: windowBits,
 		compFlags:  compFlags,
 		files:      files,
-		dataOffset: int64(pos),
+		dataOffset: pos,
 	}, nil
 }
 
@@ -394,10 +409,21 @@ func decompressQuantum(comp []byte, files []qFile, windowBits byte) ([][]byte, e
 	c := uint16(bits.readBits(16))
 
 	const maxPaddingSlack = 64
+	var totalOrig int64
+	for _, fl := range files {
+		totalOrig += int64(fl.size)
+		if _, err := archiveutil.CheckOutputSize(totalOrig, 0); err != nil {
+			return nil, fmt.Errorf("q: %w", err)
+		}
+	}
 	results := make([][]byte, len(files))
 
 	for fi, fl := range files {
-		out := make([]byte, 0, fl.size)
+		initCap, err := archiveutil.CheckOutputSize(int64(fl.size), 0)
+		if err != nil {
+			return nil, fmt.Errorf("q: %q: %w", fl.name, err)
+		}
+		out := make([]byte, 0, initCap)
 		target := int(fl.size)
 
 		for len(out) < target {
@@ -527,11 +553,9 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		return err
 	}
 	compLen := size - arc.dataOffset
-	comp := make([]byte, compLen)
-	if compLen > 0 {
-		if _, err := r.ReadAt(comp, arc.dataOffset); err != nil {
-			return fmt.Errorf("q: read compressed stream: %w", err)
-		}
+	comp, err := archiveutil.ReadSlice(r, size, arc.dataOffset, compLen)
+	if err != nil {
+		return fmt.Errorf("q: read compressed stream: %w", err)
 	}
 
 	decoded, err := decompressQuantum(comp, arc.files, arc.windowBits)

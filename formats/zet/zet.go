@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -115,11 +116,7 @@ func checkChunkCRC(hdr []byte) bool {
 		return false
 	}
 	want := binary.LittleEndian.Uint16(hdr[4:6])
-	tmp := make([]byte, len(hdr))
-	copy(tmp, hdr)
-	tmp[4] = 0
-	tmp[5] = 0
-	return uint16(crc32.ChecksumIEEE(tmp)) == want
+	return archiveutil.CRC16HoleIEEE(hdr, 4) == want
 }
 
 func parseFileChunk(hdr []byte) (zetFileEntry, uint16, error) {
@@ -474,7 +471,11 @@ func decodeZETGroup(r io.ReaderAt, grp zetGroup) ([]byte, error) {
 	for _, b := range grp.blocks {
 		totalOrig += int64(b.origSize)
 	}
-	out := make([]byte, 0, totalOrig)
+	initCap, err := archiveutil.CheckOutputSize(totalOrig, 0)
+	if err != nil {
+		return nil, fmt.Errorf("zet: %w", err)
+	}
+	out := make([]byte, 0, initCap)
 	var win [zetWinSize]byte
 	var winPos uint16
 

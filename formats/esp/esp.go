@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -326,7 +327,10 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 			return fmt.Errorf("esp: REP length %d exceeds previous file size %d for %q", it.repLen, len(prevFile), it.name)
 		}
 
-		rawFile := make([]byte, it.origSize)
+		rawFile, err := archiveutil.AllocOutput(int64(it.origSize))
+		if err != nil {
+			return fmt.Errorf("esp: %q: %w", it.name, err)
+		}
 		if it.repLen > 0 {
 			copy(rawFile[:it.repLen], prevFile[:it.repLen])
 		}

@@ -5,10 +5,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
+	"github.com/sourcekris/goExtract/pkg/codec/cpm"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/codec/rle90"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -56,63 +56,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func readCPMNameField(r io.ReaderAt, size, off int64) (string, int64, error) {
-	maxScan := int64(300)
-	if size-off < maxScan {
-		maxScan = size - off
-	}
-	if maxScan <= 0 {
-		return "", 0, fmt.Errorf("squeeze: truncated filename")
-	}
-	buf := make([]byte, maxScan)
-	if _, err := r.ReadAt(buf, off); err != nil {
-		return "", 0, err
-	}
-
-	const (
-		stFilename = iota
-		stComment
-		stDate
-		stNeutral
-	)
-	state := stFilename
-	foundDot := false
-	extCount := 0
-	var fn strings.Builder
-
-	for i, b1 := range buf {
-		if b1 == 0 {
-			name := strings.TrimRight(fn.String(), " ")
-			if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
-				name = strings.TrimSuffix(name, ".")
-			}
-			if name == "" {
-				return "", 0, fmt.Errorf("squeeze: empty filename")
-			}
-			return name, int64(i + 1), nil
-		}
-		b2 := b1 & 0x7f
-		switch {
-		case b2 == 0x01:
-			state = stDate
-		case state == stFilename && b2 == '[':
-			state = stComment
-		case state == stFilename && extCount >= 3:
-			state = stNeutral
-		case state == stFilename:
-			if b2 < 0x20 || b2 > 0x7e {
-				return "", 0, fmt.Errorf("squeeze: non-printable filename byte 0x%02x", b2)
-			}
-			fn.WriteByte(b2)
-			if foundDot {
-				extCount++
-			} else if b2 == '.' {
-				foundDot = true
-			}
-		case state == stComment && b2 == ']':
-			state = stNeutral
-		}
-	}
-	return "", 0, fmt.Errorf("squeeze: unterminated filename")
+	return cpm.ReadHeaderNameField(r, size, off, 300)
 }
 
 func readNulString(r io.ReaderAt, size, off int64) (string, int64, error) {

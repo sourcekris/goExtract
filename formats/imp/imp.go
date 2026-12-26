@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -66,14 +67,7 @@ type parsedIMP struct {
 // impCheck16 computes the low 16 bits of IEEE CRC-32 over data with the
 // 2-byte checksum slot at hole treated as zero.
 func impCheck16(data []byte, hole int) uint16 {
-	if len(data) < hole+2 {
-		return 0xFFFF
-	}
-	var zeros [2]byte
-	c := crc32.Update(0, crc32.IEEETable, data[:hole])
-	c = crc32.Update(c, crc32.IEEETable, zeros[:])
-	c = crc32.Update(c, crc32.IEEETable, data[hole+2:])
-	return uint16(c & 0xFFFF)
+	return archiveutil.CRC16HoleIEEE(data, hole)
 }
 
 func parseIMP(r io.ReaderAt, size int64) (*parsedIMP, error) {

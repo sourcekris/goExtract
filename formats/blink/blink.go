@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -345,7 +346,11 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			Method:         methodName(it.primaryMtd),
 		}
 
-		out := make([]byte, 0, it.origSize)
+		initCap, err := archiveutil.CheckOutputSize(it.origSize, 0)
+		if err != nil {
+			return fmt.Errorf("blink: %q: %w", it.name, err)
+		}
+		out := make([]byte, 0, initCap)
 		for _, ch := range it.chunks {
 			cdata := make([]byte, ch.compLen)
 			if ch.compLen > 0 {

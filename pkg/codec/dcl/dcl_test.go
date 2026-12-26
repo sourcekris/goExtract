@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/sourcekris/goExtract/pkg/format"
 )
 
 // lsbWriter packs bits LSB-first for constructing valid DCL test streams.
@@ -271,5 +273,48 @@ func TestHeaderAndStreamErrorsNoPanic(t *testing.T) {
 			t.Errorf("malformed case %d unexpectedly succeeded without error", i)
 		}
 		_ = rc.Close()
+	}
+}
+
+type dclTestSink struct {
+	got []byte
+}
+
+func (s *dclTestSink) WriteEntry(_ format.Entry, r io.Reader) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	s.got = data
+	return nil
+}
+
+func TestExtractEntryVerifiesSize(t *testing.T) {
+	// Reference DCL stream decoding to 13 bytes: "AIAIAIAIAIAIA".
+	input := []byte{0x00, 0x04, 0x82, 0x24, 0x25, 0x8f, 0x80, 0x7f}
+
+	// Exact size (13) succeeds.
+	var okSink dclTestSink
+	if err := ExtractEntry(bytes.NewReader(input), 0, int64(len(input)), format.Entry{Name: "a.bin", Size: 13}, &okSink); err != nil {
+		t.Fatalf("ExtractEntry exact size failed: %v", err)
+	}
+	if string(okSink.got) != "AIAIAIAIAIAIA" {
+		t.Fatalf("got %q, want AIAIAIAIAIAIA", string(okSink.got))
+	}
+
+	// Unknown size (-1, e.g. TSC) succeeds.
+	if err := ExtractEntry(bytes.NewReader(input), 0, int64(len(input)), format.Entry{Name: "a.bin", Size: -1}, &okSink); err != nil {
+		t.Fatalf("ExtractEntry unknown size (-1) failed: %v", err)
+	}
+
+	// Too-small declared size (10 < 13) fails before WriteEntry commits.
+	var badSink dclTestSink
+	if err := ExtractEntry(bytes.NewReader(input), 0, int64(len(input)), format.Entry{Name: "a.bin", Size: 10}, &badSink); err == nil {
+		t.Fatalf("expected error when decoded DCL stream exceeds declared Size=10")
+	}
+
+	// Too-large declared size (20 > 13) fails on EOF size check before WriteEntry commits.
+	if err := ExtractEntry(bytes.NewReader(input), 0, int64(len(input)), format.Entry{Name: "a.bin", Size: 20}, &badSink); err == nil {
+		t.Fatalf("expected error when decoded DCL stream is shorter than declared Size=20")
 	}
 }

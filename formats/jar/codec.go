@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
 )
@@ -464,8 +465,9 @@ func decodeJSW003(src []byte) ([]byte, error) {
 		return nil, fmt.Errorf("jar: jsw003: truncated header")
 	}
 	origSize := int64(binary.BigEndian.Uint32(src[0:4]))
-	if origSize > maxDecompSize {
-		return nil, fmt.Errorf("jar: jsw003: output size %d exceeds limit", origSize)
+	initCap, err := archiveutil.CheckOutputSize(origSize, maxDecompSize)
+	if err != nil {
+		return nil, fmt.Errorf("jar: jsw003: %w", err)
 	}
 	xa := int(src[4])
 	xb := int(src[5])
@@ -481,7 +483,7 @@ func decodeJSW003(src []byte) ([]byte, error) {
 	head := 0
 
 	br := bitreader.NewMSB(bytes.NewReader(src[6:]))
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	rem := origSize
 
 	for rem > 0 {
@@ -535,8 +537,9 @@ func decodeJSW004A(src []byte) ([]byte, error) {
 		return nil, fmt.Errorf("jar: jsw004a: truncated header")
 	}
 	origSize := int64(binary.BigEndian.Uint32(src[0:4]))
-	if origSize > maxDecompSize {
-		return nil, fmt.Errorf("jar: jsw004a: output size %d exceeds limit", origSize)
+	initCap, err := archiveutil.CheckOutputSize(origSize, maxDecompSize)
+	if err != nil {
+		return nil, fmt.Errorf("jar: jsw004a: %w", err)
 	}
 	bits := int(src[4])
 	if bits < 1 || bits > 16 {
@@ -552,7 +555,7 @@ func decodeJSW004A(src []byte) ([]byte, error) {
 	head := 0
 
 	br := bitreader.NewMSB(bytes.NewReader(src[5:]))
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 
 	for rem := origSize; rem > 0; rem-- {
 		flag, err := br.ReadBit()

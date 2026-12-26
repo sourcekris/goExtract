@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -153,37 +154,37 @@ func (f *rkvFormat) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 	return format.ProbeResult{}
 }
 
-func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, error) {
+func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, string, []rkvEntry, error) {
 	tr, storedHash, trRaw, err := parseTrailer(r, size)
 	if err != nil {
-		return tr, nil, nil, err
+		return tr, "", nil, err
 	}
 	if tr.verWord != rkvVer192b1 {
-		return tr, nil, nil, fmt.Errorf("rkv: unsupported archive version 0x%04x", tr.verWord)
+		return tr, "", nil, fmt.Errorf("rkv: unsupported archive version 0x%04x", tr.verWord)
 	}
 	if tr.numVols != 0 || tr.dirVol != 0 {
-		return tr, nil, nil, fmt.Errorf("rkv: multi-volume archives are not supported")
+		return tr, "", nil, fmt.Errorf("rkv: multi-volume archives are not supported")
 	}
 	wantHash := computeDefaultHash(trRaw[:])
 	if !bytes.Equal(storedHash[:], wantHash[:]) {
-		return tr, nil, nil, fmt.Errorf("rkv: encrypted or password-locked archive is not supported")
+		return tr, "", nil, fmt.Errorf("rkv: encrypted or password-locked archive is not supported")
 	}
 	payloadEnd := size - rkvFooterSize
 	if int64(tr.dataStart) > payloadEnd || int64(tr.dirOff) >= payloadEnd {
-		return tr, nil, nil, fmt.Errorf("rkv: invalid directory offset %d (size=%d)", tr.dirOff, size)
+		return tr, "", nil, fmt.Errorf("rkv: invalid directory offset %d (size=%d)", tr.dirOff, size)
 	}
 	if tr.numFiles > 1_000_000 {
-		return tr, nil, nil, fmt.Errorf("rkv: unreasonable file count %d", tr.numFiles)
+		return tr, "", nil, fmt.Errorf("rkv: unreasonable file count %d", tr.numFiles)
 	}
 
-	dirBytes := make([]byte, payloadEnd-int64(tr.dirOff))
-	if _, err := r.ReadAt(dirBytes, int64(tr.dirOff)); err != nil {
-		return tr, nil, nil, fmt.Errorf("rkv: reading directory stream: %w", err)
+	dirBytes, err := archiveutil.ReadSlice(r, size, int64(tr.dirOff), payloadEnd-int64(tr.dirOff))
+	if err != nil {
+		return tr, "", nil, fmt.Errorf("rkv: reading directory stream: %w", err)
 	}
 
 	dec, err := newRKVStreamDecoder(dirBytes)
 	if err != nil {
-		return tr, nil, nil, fmt.Errorf("rkv: directory stream init: %w", err)
+		return tr, "", nil, fmt.Errorf("rkv: directory stream init: %w", err)
 	}
 
 	n := int(tr.numFiles)
@@ -195,12 +196,12 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 	var b4 [4]byte
 	for i := 0; i < n; i++ {
 		if err := dec.read(b1[:]); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory name length: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory name length: %w", err)
 		}
 		var nameLen int
 		if b1[0] == 0xFF {
 			if err := dec.read(b2[:]); err != nil {
-				return tr, nil, nil, fmt.Errorf("rkv: directory long name length: %w", err)
+				return tr, "", nil, fmt.Errorf("rkv: directory long name length: %w", err)
 			}
 			nameLen = int(binary.LittleEndian.Uint16(b2[:])) + 0x100
 		} else {
@@ -208,7 +209,7 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 		}
 		nb := make([]byte, nameLen)
 		if err := dec.read(nb); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory name: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory name: %w", err)
 		}
 		entries[i].name = strings.ReplaceAll(string(nb), "\\", "/")
 	}
@@ -216,13 +217,13 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 	// Column 2: 16-bit flags/attributes byte-sliced MSB then LSB (0x106E9..0x1077C).
 	for i := 0; i < n; i++ {
 		if err := dec.read(b1[:]); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory flags hi: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory flags hi: %w", err)
 		}
 		entries[i].flags = uint16(b1[0]) << 8
 	}
 	for i := 0; i < n; i++ {
 		if err := dec.read(b1[:]); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory flags lo: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory flags lo: %w", err)
 		}
 		entries[i].flags |= uint16(b1[0])
 	}
@@ -231,7 +232,7 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 	for shift := uint(24); ; shift -= 8 {
 		for i := 0; i < n; i++ {
 			if err := dec.read(b2[:]); err != nil {
-				return tr, nil, nil, fmt.Errorf("rkv: directory sizes: %w", err)
+				return tr, "", nil, fmt.Errorf("rkv: directory sizes: %w", err)
 			}
 			entries[i].origSize |= uint32(b2[0]) << shift
 			entries[i].compSize |= uint32(b2[1]) << shift
@@ -244,7 +245,7 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 	// Column 4: two uint16 timestamp fields (+0x14, +0x16) (0x108DA..0x10956).
 	for i := 0; i < n; i++ {
 		if err := dec.read(b4[:]); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory timestamp: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory timestamp: %w", err)
 		}
 		entries[i].timeLo = binary.LittleEndian.Uint16(b4[0:2])
 		entries[i].timeHi = binary.LittleEndian.Uint16(b4[2:4])
@@ -253,16 +254,20 @@ func readArchiveDir(r io.ReaderAt, size int64) (rkvTrailer, []byte, []rkvEntry, 
 	// Column 5: CRC-32 (+0x10) (0x10958..0x109CB).
 	for i := 0; i < n; i++ {
 		if err := dec.read(b4[:]); err != nil {
-			return tr, nil, nil, fmt.Errorf("rkv: directory crc32: %w", err)
+			return tr, "", nil, fmt.Errorf("rkv: directory crc32: %w", err)
 		}
 		entries[i].crc32 = binary.LittleEndian.Uint32(b4[:])
 	}
 
-	dataBytes := make([]byte, payloadEnd-int64(tr.dataStart))
-	if _, err := r.ReadAt(dataBytes, int64(tr.dataStart)); err != nil {
-		return tr, nil, nil, fmt.Errorf("rkv: reading data stream: %w", err)
+	method := "RKIVE"
+	if int64(tr.dataStart) < payloadEnd {
+		var modeByte [1]byte
+		if _, err := r.ReadAt(modeByte[:], int64(tr.dataStart)); err != nil {
+			return tr, "", nil, fmt.Errorf("rkv: reading data stream header: %w", err)
+		}
+		method = modeName(int(modeByte[0] & 0x0F))
 	}
-	return tr, dataBytes, entries, nil
+	return tr, method, entries, nil
 }
 
 func modeName(mode int) string {
@@ -295,13 +300,9 @@ func rkvEntryTime(e rkvEntry) time.Time {
 }
 
 func (f *rkvFormat) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {
-	_, dataBytes, entries, err := readArchiveDir(r, size)
+	_, method, entries, err := readArchiveDir(r, size)
 	if err != nil {
 		return nil, err
-	}
-	method := "RKIVE"
-	if len(dataBytes) > 0 {
-		method = modeName(int(dataBytes[0] & 0x0F))
 	}
 	out := make([]format.Entry, 0, len(entries))
 	for _, e := range entries {
@@ -321,13 +322,14 @@ func (f *rkvFormat) List(r io.ReaderAt, size int64, opts format.ExtractOptions) 
 }
 
 func (f *rkvFormat) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts format.ExtractOptions) error {
-	_, dataBytes, entries, err := readArchiveDir(r, size)
+	tr, method, entries, err := readArchiveDir(r, size)
 	if err != nil {
 		return err
 	}
-	method := "RKIVE"
-	if len(dataBytes) > 0 {
-		method = modeName(int(dataBytes[0] & 0x0F))
+	payloadEnd := size - rkvFooterSize
+	dataBytes, err := archiveutil.ReadSlice(r, size, int64(tr.dataStart), payloadEnd-int64(tr.dataStart))
+	if err != nil {
+		return fmt.Errorf("rkv: reading data stream: %w", err)
 	}
 
 	dec, err := newRKVStreamDecoder(dataBytes)
@@ -364,16 +366,22 @@ func (f *rkvFormat) Extract(r io.ReaderAt, size int64, sink format.EntrySink, op
 			return fmt.Errorf("rkv: multimedia image filter (flags=0x%04x) for %q is not supported", e.flags, e.name)
 		}
 
-		rem := int(e.origSize)
+		initCap, err := archiveutil.CheckOutputSize(int64(e.origSize), 0)
+		if err != nil {
+			return fmt.Errorf("rkv: %q: %w", e.name, err)
+		}
+		rem := int64(e.origSize)
 		useDelta := e.flags&0x80 != 0
 		var out bytes.Buffer
-		out.Grow(rem)
+		if initCap > 0 {
+			out.Grow(initCap)
+		}
 		crc := uint32(0xFFFFFFFF)
 
 		for rem > 0 {
-			n := rem
-			if n > rkvChunkSize {
-				n = rkvChunkSize
+			n := int(rkvChunkSize)
+			if rem < int64(n) {
+				n = int(rem)
 			}
 			buf := chunkBuf[:n]
 			if useDelta {
@@ -386,7 +394,7 @@ func (f *rkvFormat) Extract(r io.ReaderAt, size int64, sink format.EntrySink, op
 			}
 			crc = rkvCRC32Update(crc, buf)
 			out.Write(buf)
-			rem -= n
+			rem -= int64(n)
 		}
 		if ^crc != e.crc32 {
 			return fmt.Errorf("rkv: CRC-32 mismatch for %q: got 0x%08x, want 0x%08x", e.name, ^crc, e.crc32)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -423,10 +424,14 @@ func decompressRAX(payload []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 && len(payload) == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	br := &raxReader{data: payload}
 	var win [windowSize]byte
 	wPos := 0
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 
 	emit := func(b byte) {
 		win[wPos] = b

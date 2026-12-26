@@ -8,6 +8,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/dcl"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -158,11 +159,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 	}
 
 	for _, it := range items {
-		cdata := make([]byte, it.cmprLen)
-		if it.cmprLen > 0 {
-			if _, err := r.ReadAt(cdata, it.dataOffset); err != nil {
-				return fmt.Errorf("cpz: read %q: %w", it.name, err)
-			}
+		if _, err := archiveutil.CheckOutputSize(it.origLen, 0); err != nil {
+			return fmt.Errorf("cpz: %q: %w", it.name, err)
+		}
+		cdata, err := archiveutil.ReadSlice(r, size, it.dataOffset, it.cmprLen)
+		if err != nil {
+			return fmt.Errorf("cpz: read %q: %w", it.name, err)
 		}
 		if got := crc32.ChecksumIEEE(cdata); got != it.cdataCRC32 {
 			return fmt.Errorf("cpz: compressed CRC-32 mismatch for %q (expected %08X, got %08X)", it.name, it.cdataCRC32, got)
@@ -175,7 +177,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			if err != nil {
 				return fmt.Errorf("cpz: init dcl reader %q: %w", it.name, err)
 			}
-			raw, err = io.ReadAll(dr)
+			raw, err = io.ReadAll(io.LimitReader(dr, it.origLen+1))
 			closeErr := dr.Close()
 			if err != nil {
 				return fmt.Errorf("cpz: decompress %q: %w", it.name, err)
@@ -184,9 +186,16 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 				return fmt.Errorf("cpz: close dcl reader %q: %w", it.name, closeErr)
 			}
 		case 2:
+			if it.cmprLen != it.origLen {
+				return fmt.Errorf("cpz: stored size mismatch for %q (%d != %d)", it.name, it.cmprLen, it.origLen)
+			}
 			raw = cdata
 		default:
 			return fmt.Errorf("cpz: unsupported method %d for %q", it.method, it.name)
+		}
+
+		if int64(len(raw)) != it.origLen {
+			return fmt.Errorf("cpz: decoded size mismatch for %q (got %d, want %d)", it.name, len(raw), it.origLen)
 		}
 
 		entry := format.Entry{

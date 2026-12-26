@@ -47,11 +47,17 @@ func (ac *ACoder) getBit() uint16 {
 }
 
 func (ac *ACoder) ThresholdVal(tot uint16) uint16 {
+	if tot == 0 {
+		return 0
+	}
 	r := uint32(ac.h-ac.l) + 1
 	return uint16(((uint32(ac.v-ac.l)+1)*uint32(tot) - 1) / r)
 }
 
 func (ac *ACoder) In(low, high, tot uint16) {
+	if tot == 0 {
+		return
+	}
 	r := uint32(ac.h-ac.l) + 1
 	ac.h = uint16(r*uint32(high)/uint32(tot)-1) + ac.l
 	ac.l += uint16(r * uint32(low) / uint32(tot))

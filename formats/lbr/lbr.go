@@ -5,10 +5,10 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
+	"github.com/sourcekris/goExtract/pkg/codec/cpm"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -118,7 +118,7 @@ func parseDirectory(r io.ReaderAt, size int64) (*lbrArchive, error) {
 			return nil, fmt.Errorf("lbr: invalid directory slot %d status 0x%02x", i, stat)
 		}
 
-		name := formatCPMName(slot[1:9], slot[9:12])
+		name := cpm.FormatFCB83(slot[1:9], slot[9:12])
 		if name == "" {
 			return nil, fmt.Errorf("lbr: empty filename in slot %d", i)
 		}
@@ -171,41 +171,6 @@ func parseDirectory(r io.ReaderAt, size int64) (*lbrArchive, error) {
 		dirCRCValid: crcValid,
 		entries:     entries,
 	}, nil
-}
-
-func formatCPMName(nameField, extField []byte) string {
-	var nb strings.Builder
-	for _, b := range nameField {
-		b &= 0x7f // strip CP/M attribute high bit if set
-		if b == ' ' || b == 0 {
-			break
-		}
-		if b < 0x20 || b > 0x7e {
-			return ""
-		}
-		nb.WriteByte(b)
-	}
-	var eb strings.Builder
-	for _, b := range extField {
-		b &= 0x7f
-		if b == ' ' || b == 0 {
-			break
-		}
-		if b < 0x20 || b > 0x7e {
-			return ""
-		}
-		eb.WriteByte(b)
-	}
-
-	name := strings.ToLower(nb.String())
-	ext := strings.ToLower(eb.String())
-	if name == "" {
-		return ""
-	}
-	if ext != "" {
-		return name + "." + ext
-	}
-	return name
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]format.Entry, error) {

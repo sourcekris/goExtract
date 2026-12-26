@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -323,15 +324,49 @@ func (d *reader) Close() error {
 	return nil
 }
 
-// ExtractEntry decompresses a DCL-Implode slice [offset, offset+cSize) from r
-// and streams it directly to sink.
+type checkedReader struct {
+	r          io.Reader
+	name       string
+	expectSize int64
+	maxBytes   int64
+	count      int64
+}
+
+func (c *checkedReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.count += int64(n)
+	if c.count > c.maxBytes {
+		return n, fmt.Errorf("dcl: %q: %w", c.name, archiveutil.ErrSizeLimitExceeded)
+	}
+	if c.expectSize >= 0 && c.count > c.expectSize {
+		return n, fmt.Errorf("dcl: decoded size for %q exceeds expected %d bytes", c.name, c.expectSize)
+	}
+	if errors.Is(err, io.EOF) && c.expectSize >= 0 && c.count != c.expectSize {
+		return n, fmt.Errorf("dcl: decoded size mismatch for %q (got %d, want %d)", c.name, c.count, c.expectSize)
+	}
+	return n, err
+}
+
+// ExtractEntry decompresses a DCL-Implode slice [offset, offset+cSize) from r,
+// enforces member size bounds (and exact entry.Size when >= 0), and streams it to sink.
 func ExtractEntry(r io.ReaderAt, offset, cSize int64, entry format.Entry, sink format.EntrySink) error {
+	if entry.Size >= 0 {
+		if _, err := archiveutil.CheckOutputSize(entry.Size, 0); err != nil {
+			return fmt.Errorf("dcl: %q: %w", entry.Name, err)
+		}
+	}
 	sr := io.NewSectionReader(r, offset, cSize)
 	dec, err := NewReader(sr)
 	if err != nil {
 		return fmt.Errorf("dcl: init decoder for %q: %w", entry.Name, err)
 	}
-	werr := sink.WriteEntry(entry, dec)
+	cr := &checkedReader{
+		r:          dec,
+		name:       entry.Name,
+		expectSize: entry.Size,
+		maxBytes:   archiveutil.DefaultMaxMemberBytes,
+	}
+	werr := sink.WriteEntry(entry, cr)
 	cerr := dec.Close()
 	if werr != nil {
 		return werr

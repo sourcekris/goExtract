@@ -7,6 +7,7 @@ import (
 	"hash/adler32"
 	"io"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -168,40 +169,42 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 
 	for _, h := range headers {
 		sr := io.NewSectionReader(r, h.dataOffset, int64(h.arcSize))
-		var data []byte
+		data, err := archiveutil.AllocOutput(int64(h.fileSize))
+		if err != nil {
+			return fmt.Errorf("mar: %q: %w", h.fileName, err)
+		}
 
 		switch h.algorithm {
 		case algStore:
-			data = make([]byte, h.arcSize)
+			if h.arcSize != h.fileSize {
+				return fmt.Errorf("mar: stored size mismatch for %q (%d != %d)", h.fileName, h.arcSize, h.fileSize)
+			}
 			if _, err := io.ReadFull(sr, data); err != nil {
 				return fmt.Errorf("mar: read stored %q: %w", h.fileName, err)
 			}
 		case algLZH:
 			br := newBitReader(sr)
-			data = make([]byte, h.fileSize)
 			if err := decodeLZ77(br, data); err != nil {
 				return fmt.Errorf("mar: decode LZH %q: %w", h.fileName, err)
 			}
 			if h.delta != 0 {
-				decodeDelta(data, int(h.delta))
+				archiveutil.UndoDelta(data, int(h.delta))
 			}
 		case algBWT:
 			br := newBitReader(sr)
-			data = make([]byte, h.fileSize)
 			if err := decodeBWT(br, data); err != nil {
 				return fmt.Errorf("mar: decode BWT %q: %w", h.fileName, err)
 			}
 			if h.delta != 0 {
-				decodeDelta(data, int(h.delta))
+				archiveutil.UndoDelta(data, int(h.delta))
 			}
 		case algPPM:
 			br := newBitReader(sr)
-			data = make([]byte, h.fileSize)
 			if err := decodePPM(br, data); err != nil {
 				return fmt.Errorf("mar: decode PPM %q: %w", h.fileName, err)
 			}
 			if h.delta != 0 {
-				decodeDelta(data, int(h.delta))
+				archiveutil.UndoDelta(data, int(h.delta))
 			}
 		default:
 			return fmt.Errorf("mar: unsupported algorithm %d for %q", h.algorithm, h.fileName)
@@ -229,13 +232,4 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 	}
 
 	return nil
-}
-
-func decodeDelta(data []byte, delta int) {
-	if delta <= 0 || len(data) == 0 {
-		return
-	}
-	for i := delta; i < len(data); i++ {
-		data[i] += data[i-delta]
-	}
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/codec/ringbuf"
@@ -247,6 +248,10 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 	}
 
 	for _, m := range members {
+		initCap, err := archiveutil.CheckOutputSize(int64(m.origSize), 0)
+		if err != nil {
+			return fmt.Errorf("sqz: %s: %w", m.name, err)
+		}
 		sr := io.NewSectionReader(r, m.dataOff, int64(m.compSize))
 		var data []byte
 		switch m.method {
@@ -254,14 +259,17 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 			if m.compSize != m.origSize {
 				return fmt.Errorf("sqz: stored member %q size mismatch (%d != %d)", m.name, m.compSize, m.origSize)
 			}
-			data = make([]byte, m.origSize)
+			data, err = archiveutil.AllocOutput(int64(m.origSize))
+			if err != nil {
+				return fmt.Errorf("sqz: %s: %w", m.name, err)
+			}
 			if _, err := io.ReadFull(sr, data); err != nil {
 				return fmt.Errorf("sqz: read %s: %w", m.name, err)
 			}
 		case sqzMethodM4:
 			var out bytes.Buffer
 			if m.origSize > 0 {
-				out.Grow(int(m.origSize))
+				out.Grow(initCap)
 				if err := decodeSQZM4(sr, &out, int64(m.origSize)); err != nil {
 					return fmt.Errorf("sqz: decode %s: %w", m.name, err)
 				}

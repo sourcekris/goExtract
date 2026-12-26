@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -33,6 +34,17 @@ type farEntry struct {
 	decompressedSize int64
 	compressedSize   int64
 	offset           int64
+}
+
+func (e farEntry) isCompressed() bool {
+	return e.compressedSize != e.decompressedSize
+}
+
+func (e farEntry) methodName() string {
+	if e.isCompressed() {
+		return "RefPack"
+	}
+	return "Store"
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
@@ -183,7 +195,7 @@ func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]for
 			Name:           it.name,
 			Size:           it.decompressedSize,
 			CompressedSize: it.compressedSize,
-			Method:         "Store",
+			Method:         it.methodName(),
 		}
 	}
 	return out, nil
@@ -195,6 +207,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		return err
 	}
 	for _, it := range arc.entries {
+		if it.isCompressed() {
+			return fmt.Errorf("far: compressed RefPack entry %q (%d -> %d bytes) is not supported", it.name, it.compressedSize, it.decompressedSize)
+		}
+		if _, err := archiveutil.CheckOutputSize(it.decompressedSize, 0); err != nil {
+			return fmt.Errorf("far: %q: %w", it.name, err)
+		}
 		sr := io.NewSectionReader(r, it.offset, it.compressedSize)
 		entry := format.Entry{
 			Name:           it.name,

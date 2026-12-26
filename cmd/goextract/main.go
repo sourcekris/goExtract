@@ -16,7 +16,7 @@ import (
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-var version = "0.3.0"
+var version = "0.3.5"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -89,6 +89,7 @@ func cmdExtract(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&recursive, "recursive", false, "Recurse subdirectories when using --all")
 	fs.BoolVar(&createSubfolders, "c", false, "Create per-archive subfolder when using --all")
 	fs.BoolVar(&createSubfolders, "create-subfolders", false, "Create per-archive subfolder when using --all")
+	fs.BoolVar(&overwrite, "o", false, "Overwrite existing output files")
 	fs.BoolVar(&overwrite, "overwrite", false, "Overwrite existing output files")
 	fs.BoolVar(&flatten, "flatten", false, "Strip directory paths and extract basenames only")
 	fs.BoolVar(&verbose, "v", false, "Verbose output")
@@ -171,42 +172,125 @@ func cmdList(args []string, stdout, stderr io.Writer) int {
 	}
 
 	pos := fs.Args()
-	if len(pos) != 1 {
-		fmt.Fprintln(stderr, "error: list expects exactly one archive path")
+	if len(pos) == 0 {
+		fmt.Fprintln(stderr, "error: missing archive path(s)")
 		fs.Usage()
 		return 1
 	}
 
-	path := pos[0]
+	type listPayload struct {
+		File    string         `json:"file"`
+		Format  string         `json:"format"`
+		Variant string         `json:"variant,omitempty"`
+		Entries []format.Entry `json:"entries"`
+	}
+
+	var jsonResults []listPayload
+	exitCode := 0
+
+	for idx, path := range pos {
+		entries, match, ok := listOneArchive(path, forceFormat, stderr)
+		if !ok {
+			exitCode = 1
+			continue
+		}
+
+		if asJSON {
+			jsonResults = append(jsonResults, listPayload{
+				File:    path,
+				Format:  match.ID,
+				Variant: match.Variant,
+				Entries: entries,
+			})
+			continue
+		}
+
+		if idx > 0 {
+			fmt.Fprintln(stdout)
+		}
+		variant := ""
+		if match.Variant != "" {
+			variant = " [" + match.Variant + "]"
+		}
+		fmt.Fprintf(stdout, "Archive: %s (%s%s)\n\n", path, match.Name, variant)
+
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "SIZE\tPACKED\tMETHOD\tCRC\tNAME")
+		fileCount, dirCount := 0, 0
+		for _, e := range entries {
+			if e.IsDir {
+				dirCount++
+			} else {
+				fileCount++
+			}
+			sizeStr := "-"
+			if e.Size >= 0 {
+				sizeStr = fmt.Sprintf("%d", e.Size)
+			}
+			packedStr := "-"
+			if e.CompressedSize >= 0 {
+				packedStr = fmt.Sprintf("%d", e.CompressedSize)
+			}
+			crcStr := "-"
+			if e.HasCRC {
+				crcStr = fmt.Sprintf("%08X", e.CRC)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", sizeStr, packedStr, e.Method, crcStr, e.Name)
+		}
+		_ = tw.Flush()
+		if dirCount > 0 {
+			fmt.Fprintf(stdout, "\nTotal: %d file(s), %d dir(s)\n", fileCount, dirCount)
+		} else {
+			fmt.Fprintf(stdout, "\nTotal: %d file(s)\n", fileCount)
+		}
+	}
+
+	if asJSON && len(jsonResults) > 0 {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		var outVal any = jsonResults
+		if len(pos) == 1 && len(jsonResults) == 1 {
+			outVal = jsonResults[0]
+		}
+		if err := enc.Encode(outVal); err != nil {
+			fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
+			return 1
+		}
+	}
+
+	return exitCode
+}
+
+func listOneArchive(path, forceFormat string, stderr io.Writer) ([]format.Entry, identify.Match, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+		return nil, identify.Match{}, false
 	}
 	defer f.Close()
 
 	info, err := f.Stat()
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+		return nil, identify.Match{}, false
 	}
 
 	match, err := identify.Identify(f, info.Size(), path, forceFormat)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
-		return 1
+		return nil, match, false
 	}
 
 	switch match.Kind {
 	case identify.KindSystemPackage:
 		fmt.Fprintf(stderr, "%s (%s): unsupported common system package format\n", path, match.Name)
-		return 1
+		return nil, match, false
 	case identify.KindUnsupportedLegacy:
 		fmt.Fprintf(stderr, "%s: identified as %s (native extractor not yet implemented)\n", path, match.Name)
-		return 1
+		return nil, match, false
 	case identify.KindUnknown:
 		fmt.Fprintf(stderr, "%s: unrecognized archive format\n", path)
-		return 1
+		return nil, match, false
 	}
 
 	subSize := info.Size() - match.DataOffset
@@ -216,56 +300,9 @@ func cmdList(args []string, stdout, stderr io.Writer) int {
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error listing %s: %v\n", path, err)
-		return 1
+		return nil, match, false
 	}
-
-	if asJSON {
-		payload := struct {
-			File    string         `json:"file"`
-			Format  string         `json:"format"`
-			Variant string         `json:"variant,omitempty"`
-			Entries []format.Entry `json:"entries"`
-		}{
-			File:    path,
-			Format:  match.ID,
-			Variant: match.Variant,
-			Entries: entries,
-		}
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(payload); err != nil {
-			fmt.Fprintf(stderr, "error encoding JSON: %v\n", err)
-			return 1
-		}
-		return 0
-	}
-
-	variant := ""
-	if match.Variant != "" {
-		variant = " [" + match.Variant + "]"
-	}
-	fmt.Fprintf(stdout, "Archive: %s (%s%s)\n\n", path, match.Name, variant)
-
-	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "SIZE\tPACKED\tMETHOD\tCRC\tNAME")
-	for _, e := range entries {
-		sizeStr := "-"
-		if e.Size >= 0 {
-			sizeStr = fmt.Sprintf("%d", e.Size)
-		}
-		packedStr := "-"
-		if e.CompressedSize >= 0 {
-			packedStr = fmt.Sprintf("%d", e.CompressedSize)
-		}
-		crcStr := "-"
-		if e.HasCRC {
-			crcStr = fmt.Sprintf("%08X", e.CRC)
-		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", sizeStr, packedStr, e.Method, crcStr, e.Name)
-	}
-	_ = tw.Flush()
-	fmt.Fprintf(stdout, "\nTotal: %d file(s)\n", len(entries))
-	return 0
+	return entries, match, true
 }
 
 func cmdTest(args []string, stdout, stderr io.Writer) int {
@@ -318,10 +355,15 @@ func cmdIdentify(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("identify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
+	var forceFormat string
 	var asJSON bool
+	fs.StringVar(&forceFormat, "f", "", "Force specific archive format ID")
+	fs.StringVar(&forceFormat, "format", "", "Force specific archive format ID")
 	fs.BoolVar(&asJSON, "json", false, "Output identification results as JSON")
 
-	if err := fs.Parse(reorderArgs(args, nil)); err != nil {
+	if err := fs.Parse(reorderArgs(args, map[string]bool{
+		"-f": true, "--format": true,
+	})); err != nil {
 		return 1
 	}
 
@@ -342,7 +384,7 @@ func cmdIdentify(args []string, stdout, stderr io.Writer) int {
 	exitCode := 0
 
 	for _, p := range pos {
-		m, err := identify.IdentifyFile(p, "")
+		m, err := identify.IdentifyFile(p, forceFormat)
 		if err != nil {
 			rows = append(rows, idRow{File: p, Error: err.Error()})
 			if !asJSON {

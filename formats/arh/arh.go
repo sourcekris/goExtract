@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -223,8 +224,12 @@ func decompressLZSS(src []byte, origSize int64) ([]byte, error) {
 	if origSize == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(origSize, 0)
+	if err != nil {
+		return nil, err
+	}
 	var ring [lzssRingSize]byte // zero-initialized per SQUASH.EXE (0128:0C4A FillChar(..., 0))
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	rpos := lzssInitPos
 	inPos := 0
 	var flags uint16

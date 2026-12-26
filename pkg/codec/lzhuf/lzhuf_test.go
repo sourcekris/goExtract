@@ -2,7 +2,12 @@ package lzhuf
 
 import (
 	"bytes"
+	"encoding/binary"
+	"io"
 	"testing"
+
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
+	"github.com/sourcekris/goExtract/pkg/format"
 )
 
 type msbWriter struct {
@@ -174,5 +179,58 @@ func TestDecodeLH1AdaptiveRoundTrip(t *testing.T) {
 	}
 	if !bytes.Equal(out.Bytes(), want) {
 		t.Fatalf("DecodeLH1 = %q, want %q", out.String(), string(want))
+	}
+}
+
+type memSink struct {
+	entries []format.Entry
+}
+
+func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
+	if r != nil {
+		if _, err := io.ReadAll(r); err != nil {
+			return err
+		}
+	}
+	m.entries = append(m.entries, e)
+	return nil
+}
+
+func TestParseLHAMembersLevel0NoCRCAndStoredMismatch(t *testing.T) {
+	// Build a minimal Level-0 LArc -lz4- stored header WITHOUT a 2-byte CRC16 (hdrSize = 20 + fnLen = 21).
+	payload := []byte("LARC")
+	hdr := make([]byte, 21)
+	copy(hdr[0:5], "-lz4-")
+	binary.LittleEndian.PutUint32(hdr[5:9], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[9:13], uint32(len(payload)))
+	hdr[18] = 0 // level 0
+	hdr[19] = 1 // fnLen
+	hdr[20] = 'A'
+	var sum byte
+	for _, b := range hdr {
+		sum += b
+	}
+	var arc bytes.Buffer
+	arc.WriteByte(byte(len(hdr)))
+	arc.WriteByte(sum)
+	arc.Write(hdr)
+	arc.Write(payload)
+	arc.WriteByte(0)
+
+	raw := arc.Bytes()
+	members, err := ParseLHAMembers(bytes.NewReader(raw), int64(len(raw)), func(m string) bool { return m == "-lz4-" })
+	if err != nil {
+		t.Fatalf("ParseLHAMembers failed: %v", err)
+	}
+	if len(members) != 1 || members[0].HasCRC || members[0].Name != "A" {
+		t.Fatalf("unexpected member: %+v", members)
+	}
+
+	// Stored member with mismatched OrigSize vs PackedSize must fail ExtractMember.
+	bad := members[0]
+	bad.OrigSize = int64(len(payload)) + 5
+	bad.CRC16 = crc16.ChecksumARC(payload)
+	if err := ExtractMember(bytes.NewReader(raw), bad, &memSink{}); err == nil {
+		t.Fatalf("expected ExtractMember to reject stored size mismatch")
 	}
 }

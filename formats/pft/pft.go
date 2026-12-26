@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/dcl"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -212,10 +213,16 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		return err
 	}
 	for _, m := range members {
+		if _, err := archiveutil.CheckOutputSize(int64(m.origSize), 0); err != nil {
+			return fmt.Errorf("pft: %s: %w", m.name, err)
+		}
 		var data []byte
 		switch m.method {
 		case pftMethodStore:
-			data = make([]byte, m.origSize)
+			data, err = archiveutil.AllocOutput(int64(m.origSize))
+			if err != nil {
+				return fmt.Errorf("pft: %s: %w", m.name, err)
+			}
 			if m.origSize > 0 {
 				if _, err := r.ReadAt(data, m.dataOff); err != nil {
 					return fmt.Errorf("pft: read %s: %w", m.name, err)
@@ -228,7 +235,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 				if err != nil {
 					return fmt.Errorf("pft: DCL init %s: %w", m.name, err)
 				}
-				data, err = io.ReadAll(dr)
+				data, err = io.ReadAll(io.LimitReader(dr, int64(m.origSize)+1))
 				if err != nil {
 					return fmt.Errorf("pft: DCL decode %s: %w", m.name, err)
 				}

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -367,7 +368,13 @@ func decodeEntry(r io.ReaderAt, e argEntry) ([]byte, error) {
 	if e.origSize == 0 {
 		return nil, nil
 	}
-	comp := make([]byte, e.compSize)
+	if _, err := archiveutil.CheckOutputSize(e.origSize, 0); err != nil {
+		return nil, err
+	}
+	if _, err := archiveutil.CheckOutputSize(e.compSize, 0); err != nil {
+		return nil, err
+	}
+	comp := make([]byte, int(e.compSize))
 	if _, err := r.ReadAt(comp, e.dataOffset); err != nil {
 		return nil, err
 	}
@@ -388,7 +395,7 @@ func decodeEntry(r io.ReaderAt, e argEntry) ([]byte, error) {
 		return nil, err
 	}
 
-	out := make([]byte, e.origSize)
+	out := make([]byte, int(e.origSize))
 	for i := int64(0); i < e.origSize; i++ {
 		idx := int16(0)
 		for !nodes[idx].isLeaf {

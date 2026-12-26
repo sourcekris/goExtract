@@ -3,6 +3,9 @@ package hap
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 )
 
 // hapDecoder implements Harald Feldmann's Hamarsoft HAP 3.00 order-4 PPM
@@ -10,6 +13,7 @@ import (
 type hapDecoder struct {
 	src     []byte
 	pos     int
+	overrun int
 	bitBuf  byte
 	bitLeft int
 
@@ -46,6 +50,10 @@ func decodeLearned(cdata []byte, origSize uint32) ([]byte, error) {
 	if origSize == 0 {
 		return nil, nil
 	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	if len(cdata) < 2 {
 		return nil, fmt.Errorf("hap: compressed payload too short (%d bytes)", len(cdata))
 	}
@@ -63,8 +71,11 @@ func decodeLearned(cdata []byte, origSize uint32) ([]byte, error) {
 	d.initModel()
 	d.initArith()
 
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 	for uint32(len(out)) < origSize {
+		if d.overrun > 8 {
+			return nil, fmt.Errorf("hap: %w", io.ErrUnexpectedEOF)
+		}
 		// Reset exclusion mask from previous symbol.
 		for i := 0; i < d.exclTop; i++ {
 			d.excl[d.exclStack[i]] = 0xFF
@@ -243,6 +254,7 @@ func (d *hapDecoder) nextBit() uint16 {
 			d.pos++
 		} else {
 			d.bitBuf = 0
+			d.overrun++
 		}
 		d.bitLeft = 8
 	}

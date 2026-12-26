@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
+	"github.com/sourcekris/goExtract/pkg/codec/cpm"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -91,7 +91,7 @@ func parseHeader(r io.ReaderAt, size int64) (*crlzhHeader, error) {
 		return nil, fmt.Errorf("crlzh: invalid revision bytes 0x%02x 0x%02x", verRef, verSig)
 	}
 
-	name := cleanCPMName(buf[2:fnEnd])
+	name := cpm.CleanHeaderName(buf[2:fnEnd])
 	if name == "" {
 		return nil, fmt.Errorf("crlzh: invalid filename")
 	}
@@ -102,46 +102,6 @@ func parseHeader(r io.ReaderAt, size int64) (*crlzhHeader, error) {
 		hasChecksum: errDetect == 0,
 		dataOffset:  int64(fnEnd + 5),
 	}, nil
-}
-
-func cleanCPMName(raw []byte) string {
-	var b strings.Builder
-	foundDot := false
-	extChars := 0
-	inComment := false
-	for _, c := range raw {
-		c &= 0x7f
-		if c == 0x01 {
-			break
-		}
-		if inComment {
-			if c == ']' {
-				inComment = false
-			}
-			continue
-		}
-		if c == '[' {
-			inComment = true
-			continue
-		}
-		if foundDot && extChars >= 3 {
-			continue
-		}
-		if c < 0x20 || c > 0x7e {
-			return ""
-		}
-		b.WriteByte(c)
-		if foundDot {
-			extChars++
-		} else if c == '.' {
-			foundDot = true
-		}
-	}
-	name := strings.TrimRight(b.String(), " ")
-	if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
-		name = strings.TrimSuffix(name, ".")
-	}
-	return name
 }
 
 func dCodeAndLen(n uint32) (dCode uint32, dLen int) {

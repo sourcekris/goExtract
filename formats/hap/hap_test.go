@@ -2,10 +2,13 @@ package hap
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -68,5 +71,20 @@ func TestMultiFileAndTruncation(t *testing.T) {
 		tr := bytes.NewReader(raw[:trunc])
 		_ = f.Probe(tr, int64(trunc))
 		_ = f.Extract(tr, int64(trunc), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestHAPSizeLimitAndStreamOverrun(t *testing.T) {
+	// Huge origSize must return ErrSizeLimitExceeded immediately instead of hanging in PPM loop.
+	if _, err := decodeLearned([]byte{0x01, 0x02, 0x03, 0x04}, 0x7FFFFFFF); !errors.Is(err, archiveutil.ErrSizeLimitExceeded) {
+		t.Fatalf("decodeLearned huge origSize err = %v, want ErrSizeLimitExceeded", err)
+	}
+
+	// Truncated compressed stream claiming a larger valid origSize must fail on bitstream overrun
+	// rather than fabricating thousands of zero-bit-padded garbage bytes.
+	var twoBytes [2]byte
+	binary.LittleEndian.PutUint16(twoBytes[:], 0x1234)
+	if _, err := decodeLearned(twoBytes[:], 4096); err == nil {
+		t.Fatalf("expected decodeLearned to fail on truncated 2-byte payload for 4096-byte output")
 	}
 }

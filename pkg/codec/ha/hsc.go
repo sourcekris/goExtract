@@ -1,6 +1,10 @@
 package ha
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
+)
 
 const (
 	DefaultHSCMaxOrder = 4
@@ -522,6 +526,9 @@ func (d *hscDecoder) decodeRest(cp uint16) int {
 }
 
 func (d *hscDecoder) decodeNew() int {
+	if d.cmsp >= 257 {
+		return hscEsc
+	}
 	tot := uint16(257 - d.cmsp)
 	tv := d.ac.ThresholdVal(tot)
 	var sum uint16
@@ -544,8 +551,16 @@ func (d *hscDecoder) decodeNew() int {
 // arithmetic) stream with configurable maxOrder (0..6, default 4) and context
 // table size numCon (1..16000, default 10000).
 func DecodeHSC(data []byte, expectedLen int64, maxOrder int, numCon int) ([]byte, error) {
+	initCap := 0
+	if expectedLen >= 0 {
+		var err error
+		initCap, err = archiveutil.CheckOutputSize(expectedLen, 0)
+		if err != nil {
+			return nil, err
+		}
+	}
 	d := newHSCDecoder(data, maxOrder, numCon)
-	out := make([]byte, 0, expectedLen)
+	out := make([]byte, 0, initCap)
 
 	for {
 		if expectedLen >= 0 && int64(len(out)) > expectedLen+1024 {

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
@@ -30,33 +30,11 @@ func acceptMethod(m string) bool {
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
-	if size < 22 {
-		return format.ProbeResult{}
-	}
-	if _, err := lzhuf.ParseLHAMembers(r, size, acceptMethod); err != nil {
-		return format.ProbeResult{}
-	}
-	return format.ProbeResult{Confidence: format.ConfidenceExact}
+	return lzhuf.ProbeArchive(r, size, acceptMethod)
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]format.Entry, error) {
-	members, err := lzhuf.ParseLHAMembers(r, size, acceptMethod)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]format.Entry, len(members))
-	for i, m := range members {
-		out[i] = format.Entry{
-			Name:           m.Name,
-			Size:           m.OrigSize,
-			CompressedSize: m.PackedSize,
-			ModTime:        m.ModTime,
-			Method:         strings.TrimSpace(m.Method),
-			CRC:            uint32(m.CRC16),
-			HasCRC:         m.HasCRC,
-		}
-	}
-	return out, nil
+	return lzhuf.ListArchive(r, size, acceptMethod)
 }
 
 func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ format.ExtractOptions) error {
@@ -65,11 +43,21 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		return err
 	}
 	for _, m := range members {
+		initCap, err := archiveutil.CheckOutputSize(m.OrigSize, 0)
+		if err != nil {
+			return fmt.Errorf("pma: %q: %w", m.Name, err)
+		}
 		sr := io.NewSectionReader(r, m.DataOffset, m.PackedSize)
 		var out bytes.Buffer
+		if initCap > 0 {
+			out.Grow(initCap)
+		}
 
 		switch m.Method {
 		case "-pm0-":
+			if m.PackedSize != m.OrigSize {
+				return fmt.Errorf("pma: stored size mismatch for %q (%d != %d)", m.Name, m.PackedSize, m.OrigSize)
+			}
 			if _, err := io.Copy(&out, sr); err != nil {
 				return fmt.Errorf("pma: copy %q: %w", m.Name, err)
 			}
@@ -86,6 +74,9 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		}
 
 		raw := out.Bytes()
+		if int64(len(raw)) != m.OrigSize {
+			return fmt.Errorf("pma: decoded size mismatch for %q (got %d, want %d)", m.Name, len(raw), m.OrigSize)
+		}
 		if m.HasCRC {
 			if got := crc16.ChecksumARC(raw); got != m.CRC16 {
 				return fmt.Errorf("pma: CRC-16 mismatch for %q (expected %04X, got %04X)", m.Name, m.CRC16, got)

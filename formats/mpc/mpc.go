@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -268,7 +269,11 @@ func decodeMPCLZW(src []byte, origSize uint32) ([]byte, error) {
 	br := bitreader.NewLSB(bytes.NewReader(src))
 	bits := 9
 
-	out := make([]byte, 0, origSize)
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]byte, 0, initCap)
 	stack := make([]byte, 0, mpcMaxCode+1)
 
 	firstRaw, err := br.ReadBits(bits)

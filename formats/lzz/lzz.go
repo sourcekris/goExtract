@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -441,7 +442,10 @@ func decompressChiefLZ(in []byte, origSize int) ([]byte, bool, error) {
 	model.init()
 	bits := clzBits{in: in}
 
-	out := make([]byte, origSize)
+	out, err := archiveutil.AllocOutput(int64(origSize))
+	if err != nil {
+		return nil, false, err
+	}
 	produced := 0
 	hitEnd := false
 	for produced < origSize {

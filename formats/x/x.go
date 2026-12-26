@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -522,12 +523,18 @@ func (a *xlzArith) init(src []byte) {
 }
 
 func (a *xlzArith) thresholdVal(tot uint32) uint32 {
+	if tot == 0 {
+		return 0
+	}
 	r := uint64(a.h-a.l) + 1
 	num := (uint64(a.v-a.l)+1)*uint64(tot) - 1
 	return uint32(num / r)
 }
 
 func (a *xlzArith) in(low, high, tot uint32) {
+	if tot == 0 {
+		return
+	}
 	r := uint64(a.h-a.l) + 1
 	a.h = a.l + uint32((r*uint64(high))/uint64(tot)-1)
 	a.l = a.l + uint32((r*uint64(low))/uint64(tot))
@@ -602,6 +609,13 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 	if origSize == 0 {
 		return nil, nil
 	}
+	if origSize > uint64(archiveutil.DefaultMaxMemberBytes) {
+		return nil, archiveutil.ErrSizeLimitExceeded
+	}
+	initCap, err := archiveutil.CheckOutputSize(int64(origSize), 0)
+	if err != nil {
+		return nil, err
+	}
 	var ac xlzArith
 	ac.init(src)
 
@@ -633,7 +647,7 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 
 	win := make([]byte, xlzWinSize)
 	wPos := 0
-	out := make([]byte, 0, origSize)
+	out := make([]byte, 0, initCap)
 
 	for {
 		tot2 := tta[ctx] + ttb[ctx]
@@ -658,6 +672,9 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 			ctv := uint16(ac.thresholdVal(ctot))
 			var sym int
 			if ctv >= ctab[1] {
+				if ces == 0 || ctab1[1] == 0 {
+					return nil, errors.New("XLZ invalid literal escape")
+				}
 				ac.in(uint32(ctab[1]), ctot, ctot)
 				ctv1 := uint16(ac.thresholdVal(uint32(ctab1[1])))
 				var lt uint16
@@ -746,6 +763,9 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 				} else {
 					span = base
 				}
+				if span == 0 {
+					return nil, errors.New("XLZ invalid match span")
+				}
 				off := ac.thresholdVal(uint32(span))
 				ac.in(off, off+1, uint32(span))
 				dist = int(base) + int(off)
@@ -755,6 +775,9 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 			ltv := uint16(ac.thresholdVal(ltot))
 			var lSym int
 			if ltv >= ltab[1] {
+				if les == 0 || ltab1[1] == 0 {
+					return nil, errors.New("XLZ invalid length escape")
+				}
 				ac.in(uint32(ltab[1]), ltot, ltot)
 				ltv1 := uint16(ac.thresholdVal(uint32(ltab1[1])))
 				var lt uint16

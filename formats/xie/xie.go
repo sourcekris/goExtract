@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -179,10 +180,17 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		return err
 	}
 	for _, m := range members {
+		initCap, err := archiveutil.CheckOutputSize(int64(m.origSize), 0)
+		if err != nil {
+			return fmt.Errorf("xie: %s: %w", m.name, err)
+		}
 		var data []byte
 		switch m.method {
 		case xieMethodStore:
-			data = make([]byte, m.origSize)
+			data, err = archiveutil.AllocOutput(int64(m.origSize))
+			if err != nil {
+				return fmt.Errorf("xie: %s: %w", m.name, err)
+			}
 			if m.origSize > 0 {
 				if _, err := r.ReadAt(data, m.dataOff); err != nil {
 					return fmt.Errorf("xie: read %s: %w", m.name, err)
@@ -191,7 +199,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		case xieMethodLH5:
 			var buf bytes.Buffer
 			if m.origSize > 0 {
-				buf.Grow(int(m.origSize))
+				buf.Grow(initCap)
 				sr := io.NewSectionReader(r, m.dataOff+4, int64(m.compSize-4))
 				if err := lzhuf.DecodeLH5x(sr, &buf, int64(m.origSize), lzhuf.VariantLH5, 0x00, false); err != nil {
 					return fmt.Errorf("xie: decode %s: %w", m.name, err)

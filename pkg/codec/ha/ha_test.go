@@ -2,8 +2,11 @@ package ha
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 )
 
 // Minimal arithmetic encoder matching acoder.c for ASC/HSC round-trip testing.
@@ -488,5 +491,39 @@ func TestASCAndHSCRoundTrip(t *testing.T) {
 		if !bytes.Equal(got, hscPlain) {
 			t.Fatalf("DecodeHSC(order=%d,numCon=%d) mismatch: got %q", tc.order, tc.numCon, string(got))
 		}
+	}
+}
+
+func TestCorruptStreamsAndSizeLimits(t *testing.T) {
+	// Size cap check must reject huge origSize before allocating.
+	if _, err := DecodeASC([]byte{0}, archiveutil.DefaultMaxMemberBytes+1, DefaultASCPosCodes); !errors.Is(err, archiveutil.ErrSizeLimitExceeded) {
+		t.Fatalf("DecodeASC huge size err = %v, want ErrSizeLimitExceeded", err)
+	}
+	if _, err := DecodeHSC([]byte{0}, archiveutil.DefaultMaxMemberBytes+1, DefaultHSCMaxOrder, DefaultHSCNumCon); !errors.Is(err, archiveutil.ErrSizeLimitExceeded) {
+		t.Fatalf("DecodeHSC huge size err = %v, want ErrSizeLimitExceeded", err)
+	}
+
+	//Encode a stream that exercises all 256 byte values so ectab[1]==0 and ces==0, then flip trailing bytes
+	// to drive ac.v > ac.h into the escape branch (regression test for B1 divide-by-zero panic).
+	allBytes := make([]byte, 300)
+	for i := range allBytes {
+		allBytes[i] = byte(i)
+	}
+	comp := encodeASCTest(allBytes, ArhangelASCPosCodes)
+	for off := len(comp) / 2; off < len(comp); off++ {
+		mut := append([]byte(nil), comp...)
+		for j := off; j < len(mut); j++ {
+			mut[j] = 0xFF
+		}
+		_, _ = DecodeASC(mut, int64(len(allBytes))+64, ArhangelASCPosCodes)
+	}
+
+	hscComp := encodeHSCTest(allBytes, 4, 512)
+	for off := len(hscComp) / 2; off < len(hscComp); off++ {
+		mut := append([]byte(nil), hscComp...)
+		for j := off; j < len(mut); j++ {
+			mut[j] = 0xFF
+		}
+		_, _ = DecodeHSC(mut, int64(len(allBytes))+64, 4, 512)
 	}
 }
