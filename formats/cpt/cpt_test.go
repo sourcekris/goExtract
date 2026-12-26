@@ -4,27 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func encodeRLE8182(src []byte) []byte {
 	var out bytes.Buffer
@@ -214,18 +198,18 @@ func TestCompactProRLEAndLZH(t *testing.T) {
 		t.Fatalf("len(entries) = %d, want 4 (dir + note + note.rsrc + lzh)", len(entries))
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["docs/note.txt"], rleData) {
-		t.Fatalf("docs/note.txt mismatch: got %q", sink.files["docs/note.txt"])
+	if !bytes.Equal(sink.Files["docs/note.txt"], rleData) {
+		t.Fatalf("docs/note.txt mismatch: got %q", sink.Files["docs/note.txt"])
 	}
-	if !bytes.Equal(sink.files["docs/note.txt.rsrc"], rleRsrc) {
+	if !bytes.Equal(sink.Files["docs/note.txt.rsrc"], rleRsrc) {
 		t.Fatalf("docs/note.txt.rsrc mismatch")
 	}
-	if !bytes.Equal(sink.files["docs/lzh.txt"], lzhData) {
-		t.Fatalf("docs/lzh.txt mismatch: got %q", sink.files["docs/lzh.txt"])
+	if !bytes.Equal(sink.Files["docs/lzh.txt"], lzhData) {
+		t.Fatalf("docs/lzh.txt mismatch: got %q", sink.Files["docs/lzh.txt"])
 	}
 
 	// Corrupt directory CRC must fail Probe cleanly.
@@ -233,5 +217,74 @@ func TestCompactProRLEAndLZH(t *testing.T) {
 	corrupt[dirOff+6] ^= 0xFF
 	if pr := f.Probe(bytes.NewReader(corrupt), int64(len(corrupt))); pr.Confidence != format.ConfidenceNone {
 		t.Fatalf("expected ConfidenceNone for corrupt dir CRC, got %v", pr.Confidence)
+	}
+}
+
+func TestCompactProMultiBlockLZH(t *testing.T) {
+	// Exercise block boundary transition (blockcount >= 0x1FFF0) including
+	// skipToByteBoundary + 2/3-byte inter-block padding.
+	writeFixedTables := func(bw *msbWriter) {
+		bw.writeBits(128, 8)
+		for i := 0; i < 128; i++ {
+			bw.writeBits(0x88, 8)
+		}
+		bw.writeBits(32, 8)
+		for i := 0; i < 32; i++ {
+			bw.writeBits(0x66, 8)
+		}
+		bw.writeBits(64, 8)
+		for i := 0; i < 64; i++ {
+			bw.writeBits(0x77, 8)
+		}
+	}
+
+	var bw msbWriter
+	var expected bytes.Buffer
+	writeFixedTables(&bw)
+	blockStart := bw.buf.Len()
+	// Emit 12 seed literals (blockcount += 24), then 43678 matches of len 12
+	// (43678 * 3 + 24 = 131058 >= 0x1FFF0 = 131056) to cross 1 full LZH block!
+	seed := []byte("0123456789AB")
+	for _, b := range seed {
+		bw.writeBits(1, 1)
+		bw.writeBits(uint32(b), 8)
+	}
+	expected.Write(seed)
+	const matchesInBlock1 = 43678
+	for i := 0; i < matchesInBlock1; i++ {
+		bw.writeBits(0, 1)
+		bw.writeBits(12, 6)
+		bw.writeBits(0, 7)
+		bw.writeBits(12, 6)
+		expected.Write(seed)
+	}
+	// Align to byte boundary, then add 2 (even) or 3 (odd) inter-block skip bytes.
+	if bw.nbits > 0 {
+		bw.buf.WriteByte(bw.cur << uint(8-bw.nbits))
+		bw.cur = 0
+		bw.nbits = 0
+	}
+	skip := 2
+	if (bw.buf.Len()-blockStart)&1 != 0 {
+		skip = 3
+	}
+	for i := 0; i < skip; i++ {
+		bw.buf.WriteByte(0x00)
+	}
+	// Block 2: write fresh tables + 4 literals "END!".
+	writeFixedTables(&bw)
+	tail := []byte("END!")
+	for _, b := range tail {
+		bw.writeBits(1, 1)
+		bw.writeBits(uint32(b), 8)
+	}
+	expected.Write(tail)
+
+	got, err := decodeRLE8182(newLZHReader(bw.flush()), int64(expected.Len()))
+	if err != nil {
+		t.Fatalf("multi-block LZH decode failed: %v", err)
+	}
+	if !bytes.Equal(got, expected.Bytes()) {
+		t.Fatalf("multi-block LZH output mismatch (len %d vs %d)", len(got), expected.Len())
 	}
 }

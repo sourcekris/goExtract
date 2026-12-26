@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
+	"github.com/sourcekris/goExtract/pkg/codec/applesd"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -16,17 +17,17 @@ func buildAppleDouble(realName string, rsrc, finderInfo []byte) []byte {
 	}
 	var items []desc
 	if realName != "" {
-		items = append(items, desc{id: entryRealName, data: []byte(realName)})
+		items = append(items, desc{id: applesd.EntryRealName, data: []byte(realName)})
 	}
 	if len(rsrc) > 0 {
-		items = append(items, desc{id: entryRsrcFork, data: rsrc})
+		items = append(items, desc{id: applesd.EntryRsrcFork, data: rsrc})
 	}
 	if len(finderInfo) > 0 {
-		items = append(items, desc{id: entryFinderInfo, data: finderInfo})
+		items = append(items, desc{id: applesd.EntryFinderInfo, data: finderInfo})
 	}
 
 	var out bytes.Buffer
-	_ = binary.Write(&out, binary.BigEndian, magicDoubleBE)
+	_ = binary.Write(&out, binary.BigEndian, applesd.MagicDoubleBE)
 	_ = binary.Write(&out, binary.BigEndian, uint32(0x00020000)) // v2
 	out.Write(make([]byte, 16))
 	_ = binary.Write(&out, binary.BigEndian, uint16(len(items)))
@@ -53,6 +54,10 @@ func TestAppleDoubleRsrcAndFinderInfoFallback(t *testing.T) {
 	pr := f.Probe(bytes.NewReader(ad), int64(len(ad)))
 	if pr.Confidence != format.ConfidenceExact || pr.Variant != "v2" {
 		t.Fatalf("Probe = %+v, want Exact v2", pr)
+	}
+	entries, err := f.List(bytes.NewReader(ad), int64(len(ad)), format.ExtractOptions{})
+	if err != nil || len(entries) != 1 || entries[0].Name != "App.bin.rsrc" {
+		t.Fatalf("List = (%+v, %v), want [App.bin.rsrc]", entries, err)
 	}
 	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(ad), int64(len(ad)), sink, format.ExtractOptions{}); err != nil {

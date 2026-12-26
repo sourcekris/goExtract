@@ -113,3 +113,15 @@ func FromProDOS(prodosDate, prodosTime uint16) time.Time {
 	}
 	return time.Date(y, month, day, hour, minute, 0, 0, time.UTC)
 }
+
+var appleEpoch2000 = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// FromApple2000 converts an RFC 1740 AppleSingle/AppleDouble signed 32-bit
+// second offset relative to 2000-01-01 00:00:00 UTC. Returns zero time for the
+// RFC 1740 unknown-date sentinel (-0x80000000).
+func FromApple2000(sec int32) time.Time {
+	if sec == -0x80000000 {
+		return time.Time{}
+	}
+	return appleEpoch2000.Add(time.Duration(sec) * time.Second)
+}

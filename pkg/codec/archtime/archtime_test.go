@@ -34,4 +34,43 @@ func TestArchtimeDecoders(t *testing.T) {
 	if !cpm.Equal(wantCPM) {
 		t.Errorf("FromCPM = %v, want %v", cpm, wantCPM)
 	}
+
+	// RISC OS 40-bit centisecond timestamp: 2000-01-01 00:00:00 UTC
+	wantRO := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	cs := uint64(wantRO.Unix()+2208988800) * 100
+	if got := FromRISCOS(0xFFF00000|uint32(cs>>32), uint32(cs)); !got.Equal(wantRO) {
+		t.Errorf("FromRISCOS = %v, want %v", got, wantRO)
+	}
+	if !FromRISCOS(0x12345678, 0x00000001).IsZero() {
+		t.Errorf("FromRISCOS without 0xFFF prefix should be zero")
+	}
+
+	// Mac 1904 HFS epoch: 1970-01-01 00:00:00 UTC = 2082844800 seconds
+	if got := FromMac1904(2082844800); !got.Equal(time.Unix(0, 0).UTC()) {
+		t.Errorf("FromMac1904 = %v, want 1970-01-01", got)
+	}
+	if !FromMac1904(0).IsZero() {
+		t.Errorf("FromMac1904(0) should be zero")
+	}
+
+	// ProDOS 8 compressed date/time: 1989-07-04 14:30 and Y2K 2005-12-25 08:15
+	p89 := FromProDOS((89<<9)|(7<<5)|4, (14<<8)|30)
+	if want := time.Date(1989, 7, 4, 14, 30, 0, 0, time.UTC); !p89.Equal(want) {
+		t.Errorf("FromProDOS(1989) = %v, want %v", p89, want)
+	}
+	p05 := FromProDOS((5<<9)|(12<<5)|25, (8<<8)|15)
+	if want := time.Date(2005, 12, 25, 8, 15, 0, 0, time.UTC); !p05.Equal(want) {
+		t.Errorf("FromProDOS(2005) = %v, want %v", p05, want)
+	}
+	if !FromProDOS(0, 0).IsZero() || !FromProDOS((89<<9)|(13<<5)|1, 0).IsZero() {
+		t.Errorf("FromProDOS invalid dates should return zero")
+	}
+
+	// AppleSingle/AppleDouble 2000 epoch + unknown-date sentinel (-0x80000000)
+	if got := FromApple2000(3600); !got.Equal(time.Date(2000, 1, 1, 1, 0, 0, 0, time.UTC)) {
+		t.Errorf("FromApple2000(3600) = %v", got)
+	}
+	if !FromApple2000(-0x80000000).IsZero() {
+		t.Errorf("FromApple2000(-0x80000000) should be zero")
+	}
 }

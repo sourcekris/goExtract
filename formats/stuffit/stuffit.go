@@ -285,6 +285,17 @@ func parseSit5(r io.ReaderAt, size int64) ([]sitEntry, error) {
 			return nil, fmt.Errorf("stuffit5: invalid header size %d at offset %d", hdrSize, offs)
 		}
 		hdrEnd := offs + hdrSize
+		// Verify StuffIt 5 entry header CRC-16/ARC (bytes 32..34 zeroed).
+		hdrBuf := make([]byte, int(hdrSize))
+		if _, err := r.ReadAt(hdrBuf, offs); err != nil {
+			return nil, err
+		}
+		wantHdrCRC := binary.BigEndian.Uint16(hdrBuf[32:34])
+		var zeroCRC [2]byte
+		gotHdrCRC := crc16.UpdateARC(crc16.UpdateARC(crc16.ChecksumARC(hdrBuf[:32]), zeroCRC[:]), hdrBuf[34:])
+		if gotHdrCRC != wantHdrCRC {
+			return nil, fmt.Errorf("stuffit5: entry header CRC-16 mismatch at offset %d (expected %04X, got %04X)", offs, wantHdrCRC, gotHdrCRC)
+		}
 		flags := fixed[9]
 		modTime := archtime.FromMac1904(binary.BigEndian.Uint32(fixed[14:18]))
 		dirOffs := binary.BigEndian.Uint32(fixed[26:30])

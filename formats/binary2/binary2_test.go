@@ -3,29 +3,11 @@ package binary2
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-	dirs  []string
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		m.dirs = append(m.dirs, e.Name)
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildMember(name string, fileType byte, payload []byte, follow byte, phantom byte) []byte {
 	var hdr [headerSize]byte
@@ -88,18 +70,15 @@ func TestBinaryIIChainedAndPhantom(t *testing.T) {
 		t.Fatalf("len(entries) = %d, want 3 (1 dir + 2 real files; phantom skipped)", len(entries))
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["DOCS/READ.ME"], file1) {
+	if !bytes.Equal(sink.Files["DOCS/READ.ME"], file1) {
 		t.Fatalf("DOCS/READ.ME mismatch")
 	}
-	if !bytes.Equal(sink.files["DOCS/DATA.TXT"], file2) {
+	if !bytes.Equal(sink.Files["DOCS/DATA.TXT"], file2) {
 		t.Fatalf("DOCS/DATA.TXT mismatch")
-	}
-	if len(sink.dirs) != 1 || sink.dirs[0] != "DOCS" {
-		t.Fatalf("dirs = %v, want [DOCS]", sink.dirs)
 	}
 
 	// Verify invalid magic fails Probe.

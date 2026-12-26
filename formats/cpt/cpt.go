@@ -50,7 +50,7 @@ type cptFile struct {
 }
 
 func uninvertedCRC32(data []byte) uint32 {
-	return ^crc32.ChecksumIEEE(data)
+	return archiveutil.CRC32Uninverted(data)
 }
 
 func parseDirectory(r io.ReaderAt, size int64) ([]cptFile, error) {
@@ -340,8 +340,7 @@ type cptPrefixCode struct {
 func buildCPTPrefixCode(lengths []int) (*cptPrefixCode, error) {
 	c := &cptPrefixCode{}
 	total := 0
-	lastSym := 0
-	for sym, l := range lengths {
+	for _, l := range lengths {
 		if l < 0 || l > 15 {
 			return nil, fmt.Errorf("cpt: invalid huffman length %d", l)
 		}
@@ -351,14 +350,10 @@ func buildCPTPrefixCode(lengths []int) (*cptPrefixCode, error) {
 				c.maxBits = l
 			}
 			total++
-			lastSym = sym
 		}
 	}
 	if total == 0 {
 		return c, nil
-	}
-	if total == 1 && c.maxBits == 0 {
-		return &cptPrefixCode{single: true, singleVal: lastSym}, nil
 	}
 	c.symbols = make([]int, total)
 	var offs [16]int

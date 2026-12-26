@@ -113,6 +113,13 @@ func UndoDelta(buf []byte, step int) {
 	}
 }
 
+// CRC32Uninverted returns the uninverted IEEE CRC-32 checksum of data
+// (init 0xFFFFFFFF, polynomial 0xEDB88320, no final XOR) — used by ACE,
+// Compact Pro, and SQX.
+func CRC32Uninverted(data []byte) uint32 {
+	return ^crc32.ChecksumIEEE(data)
+}
+
 // CRC16HoleIEEE returns the low 16 bits of the IEEE CRC-32 of data with the
 // 2-byte checksum field at hole treated as zero.
 func CRC16HoleIEEE(data []byte, hole int) uint16 {

@@ -16,7 +16,7 @@ import (
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-var version = "0.3.8"
+var version = "0.3.9"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))

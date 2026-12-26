@@ -3,24 +3,11 @@ package lynx
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildTestLynx(files []struct {
 	name string
@@ -97,14 +84,14 @@ func TestLynxMultiFile(t *testing.T) {
 		t.Fatalf("len(entries) = %d, want 2", len(entries))
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["HELLO.PRG"], f1) {
+	if !bytes.Equal(sink.Files["HELLO.PRG"], f1) {
 		t.Fatalf("HELLO.PRG mismatch")
 	}
-	if !bytes.Equal(sink.files["README.SEQ"], f2) {
+	if !bytes.Equal(sink.Files["README.SEQ"], f2) {
 		t.Fatalf("README.SEQ mismatch")
 	}
 

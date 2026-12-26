@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"hash/crc32"
 	"io"
 	"path"
 	"strings"
@@ -63,7 +62,7 @@ func (f *Format) Extensions() []string { return []string{"ace"} }
 func (f *Format) Headerless() bool     { return false }
 
 func aceCRC32(data []byte) uint32 {
-	return ^crc32.ChecksumIEEE(data)
+	return archiveutil.CRC32Uninverted(data)
 }
 
 func aceCRC16(data []byte) uint16 {

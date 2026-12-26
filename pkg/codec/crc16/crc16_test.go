@@ -8,6 +8,9 @@ func TestStandardCheckVectors(t *testing.T) {
 	if got := ChecksumXMODEM(check); got != 0x31C3 {
 		t.Errorf("ChecksumXMODEM(%q) = 0x%04X, want 0x31C3", check, got)
 	}
+	if got := ChecksumIBM3740(check); got != 0x29B1 {
+		t.Errorf("ChecksumIBM3740(%q) = 0x%04X, want 0x29B1", check, got)
+	}
 	if got := ChecksumARC(check); got != 0xBB3D {
 		t.Errorf("ChecksumARC(%q) = 0x%04X, want 0xBB3D", check, got)
 	}

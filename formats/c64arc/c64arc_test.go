@@ -3,24 +3,11 @@ package c64arc
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func calcV2Check(data []byte) uint16 {
 	var sum uint16
@@ -191,21 +178,26 @@ func TestC64ARCModesAndSDA(t *testing.T) {
 		t.Fatalf("Probe(ARC) = %+v, want Exact", pr)
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract(ARC) error: %v", err)
 	}
-	if !bytes.Equal(sink.files["STORE.PRG"], storeData) {
+	if !bytes.Equal(sink.Files["STORE.PRG"], storeData) {
 		t.Fatalf("STORE.PRG mismatch")
 	}
-	if !bytes.Equal(sink.files["PACK.SEQ"], rleData) {
+	if !bytes.Equal(sink.Files["PACK.SEQ"], rleData) {
 		t.Fatalf("PACK.SEQ mismatch")
 	}
-	if !bytes.Equal(sink.files["HUFF.USR"], huffData) {
+	if !bytes.Equal(sink.Files["HUFF.USR"], huffData) {
 		t.Fatalf("HUFF.USR mismatch")
 	}
-	if !bytes.Equal(sink.files["CRUNCH.PRG"], crunchData) {
+	if !bytes.Equal(sink.Files["CRUNCH.PRG"], crunchData) {
 		t.Fatalf("CRUNCH.PRG mismatch")
+	}
+
+	entries, err := f.List(bytes.NewReader(raw), int64(len(raw)), format.ExtractOptions{})
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("List(ARC) = (%d, %v), want 4", len(entries), err)
 	}
 
 	// Test SDA self-dissolving prefix (lineNum = 8 => skip = (8-6)*254 = 508 bytes).
@@ -222,11 +214,113 @@ func TestC64ARCModesAndSDA(t *testing.T) {
 	if prSDA.Confidence != format.ConfidenceExact || prSDA.Variant != "C64 SDA v2" {
 		t.Fatalf("Probe(SDA) = %+v, want Exact / C64 SDA v2", prSDA)
 	}
-	sink2 := &memSink{files: map[string][]byte{}}
+	sink2 := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(sda), int64(len(sda)), sink2, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract(SDA) error: %v", err)
 	}
-	if !bytes.Equal(sink2.files["CRUNCH.PRG"], crunchData) {
+	if !bytes.Equal(sink2.Files["CRUNCH.PRG"], crunchData) {
 		t.Fatalf("SDA CRUNCH.PRG mismatch")
+	}
+}
+
+func TestC64ARCSquashMode4Mode5AndV1(t *testing.T) {
+	// Mode 4: Squash (Huffman + RLE)
+	squashData := []byte("QQQQQQQQWWWWWWWW Squash mode 4 payload!")
+	squashPayload := encodeC64FixedHuff(encodeC64RLE(squashData, 0xFE))
+	m4 := buildV2Member(4, 'S', "SQUASH.SEQ", squashData, squashPayload, nil)
+
+	// Mode 5: 1-pass Crunch (trailing 16-bit check + 24-bit size + 16-bit pad after code 256)
+	m5Data := []byte("AAAAAAAA 1-pass C64 Crunch mode 5 test!")
+	rled := encodeC64RLE(m5Data, 0xFE)
+	var bw lsbByteBitWriter
+	table := make(map[uint32]int, 4096)
+	ncodes, cdlen, wtcl, wttcl := 258, 9, 256, 254
+	emitCode := func(code int) {
+		bw.writeBitsMSB(uint32(code), cdlen)
+		if cdlen < 12 {
+			wttcl--
+			if wttcl == 0 {
+				wtcl <<= 1
+				cdlen++
+				wttcl = wtcl
+			}
+		}
+	}
+	prefix := int(rled[0])
+	for i := 1; i < len(rled); i++ {
+		c := rled[i]
+		key := (uint32(prefix) << 8) | uint32(c)
+		if code, ok := table[key]; ok {
+			prefix = code
+			continue
+		}
+		emitCode(prefix)
+		if ncodes < 4096 {
+			table[key] = ncodes
+			ncodes++
+		}
+		prefix = int(c)
+	}
+	emitCode(prefix)
+	emitCode(256) // EOF
+	bw.writeBitsMSB(uint32(calcV2Check(m5Data)), 16)
+	bw.writeBitsMSB(uint32(len(m5Data)), 24)
+	bw.writeBitsMSB(0, 16)
+	m5Payload := bw.flush()
+
+	var m5 bytes.Buffer
+	m5.WriteByte(2) // version 2
+	m5.WriteByte(5) // mode 5
+	_ = binary.Write(&m5, binary.LittleEndian, uint16(0)) // check at EOF
+	m5.Write([]byte{0, 0, 0})                             // size at EOF
+	_ = binary.Write(&m5, binary.LittleEndian, uint16(0)) // blocks at EOF
+	m5.WriteByte('P')
+	m5.WriteByte(byte(len("PASS1.PRG")))
+	m5.WriteString("PASS1.PRG")
+	m5.WriteByte(0)
+	_ = binary.Write(&m5, binary.LittleEndian, uint16(0x1491))
+	m5.Write(m5Payload)
+	for m5.Len()%sectorSize != 0 {
+		m5.WriteByte(0)
+	}
+
+	arc := append(m4, m5.Bytes()...)
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(arc), int64(len(arc)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract mode 4/5 error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["SQUASH.SEQ"], squashData) {
+		t.Fatalf("SQUASH.SEQ mismatch")
+	}
+	if !bytes.Equal(sink.Files["PASS1.PRG"], m5Data) {
+		t.Fatalf("PASS1.PRG mismatch")
+	}
+
+	// Version 1 simple byte-sum checksum check.
+	v1Data := []byte("C64 ARC v1 stored!")
+	var v1Sum uint16
+	for _, b := range v1Data {
+		v1Sum += uint16(b)
+	}
+	var v1 bytes.Buffer
+	v1.WriteByte(1) // version 1
+	v1.WriteByte(0) // Store
+	_ = binary.Write(&v1, binary.LittleEndian, v1Sum)
+	v1.Write([]byte{byte(len(v1Data)), 0, 0})
+	_ = binary.Write(&v1, binary.LittleEndian, uint16(1))
+	v1.WriteByte('S')
+	v1.WriteByte(byte(len("V1.SEQ")))
+	v1.WriteString("V1.SEQ")
+	v1.Write(v1Data)
+	for v1.Len() < sectorSize {
+		v1.WriteByte(0)
+	}
+	sinkV1 := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(v1.Bytes()), int64(v1.Len()), sinkV1, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract v1 error: %v", err)
+	}
+	if !bytes.Equal(sinkV1.Files["V1.SEQ"], v1Data) {
+		t.Fatalf("V1.SEQ mismatch")
 	}
 }

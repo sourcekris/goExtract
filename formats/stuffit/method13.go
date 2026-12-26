@@ -106,6 +106,9 @@ func buildCanonicalTrie(lengths []int) (*prefixTrie, error) {
 		nextCode[bits] = code
 		code = (code + uint32(counts[bits])) << 1
 	}
+	if code > (uint32(1) << uint(maxLen+1)) {
+		return nil, errors.New("stuffit13: oversubscribed prefix code table")
+	}
 
 	t := newPrefixTrie(len(lengths) * 2)
 	for sym, l := range lengths {

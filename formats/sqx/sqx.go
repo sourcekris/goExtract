@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -78,8 +79,7 @@ type parsedSQX struct {
 }
 
 func sqxCRC32(data []byte) uint32 {
-	// SQX stores the running IEEE CRC-32 accumulator without final inversion.
-	return ^crc32.ChecksumIEEE(data)
+	return archiveutil.CRC32Uninverted(data)
 }
 
 func sqxHeaderCRC16(parts ...[]byte) uint16 {

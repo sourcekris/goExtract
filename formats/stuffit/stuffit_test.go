@@ -4,29 +4,13 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
-	"io"
 	"sort"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 // --- Test encoders for StuffIt compression methods ---
 
@@ -455,26 +439,35 @@ func TestStuffItClassicMethods(t *testing.T) {
 		t.Fatalf("Probe confidence = %v, want Exact", pr.Confidence)
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
 
-	if !bytes.Equal(sink.files["sub/store.txt"], storeData) {
+	if !bytes.Equal(sink.Files["sub/store.txt"], storeData) {
 		t.Fatalf("sub/store.txt mismatch")
 	}
-	if !bytes.Equal(sink.files["sub/store.txt.rsrc"], rsrcData) {
+	if !bytes.Equal(sink.Files["sub/store.txt.rsrc"], rsrcData) {
 		t.Fatalf("sub/store.txt.rsrc mismatch")
 	}
-	if !bytes.Equal(sink.files["sub/rle.txt"], rleData) {
+	if !bytes.Equal(sink.Files["sub/rle.txt"], rleData) {
 		t.Fatalf("sub/rle.txt mismatch")
 	}
-	if !bytes.Equal(sink.files["sub/m13.txt"], m13Data) {
-		t.Fatalf("sub/m13.txt mismatch: got %q", sink.files["sub/m13.txt"])
+	if !bytes.Equal(sink.Files["sub/m13.txt"], m13Data) {
+		t.Fatalf("sub/m13.txt mismatch: got %q", sink.Files["sub/m13.txt"])
 	}
-	if !bytes.Equal(sink.files["sub/arsenic.txt"], arsenicData) {
-		t.Fatalf("sub/arsenic.txt mismatch: got %q", sink.files["sub/arsenic.txt"])
+	if !bytes.Equal(sink.Files["sub/arsenic.txt"], arsenicData) {
+		t.Fatalf("sub/arsenic.txt mismatch: got %q", sink.Files["sub/arsenic.txt"])
 	}
+	entries, err := f.List(bytes.NewReader(raw), int64(len(raw)), format.ExtractOptions{})
+	if err != nil || len(entries) != 6 {
+		t.Fatalf("List = (%d, %v), want 6", len(entries), err)
+	}
+}
+
+func stampSit5HeaderCRC(hdr []byte) {
+	hdr[32], hdr[33] = 0, 0
+	binary.BigEndian.PutUint16(hdr[32:34], crc16.ChecksumARC(hdr))
 }
 
 func TestStuffIt5Format(t *testing.T) {
@@ -491,25 +484,27 @@ func TestStuffIt5Format(t *testing.T) {
 	// Root directory entry at offset 100 with 1 child file.
 	dirOff := uint32(arc.Len())
 	dirName := "folder"
-	var dh [48]byte
+	dh := make([]byte, 48+len(dirName))
 	binary.BigEndian.PutUint32(dh[0:4], sit5ID)
 	dh[4] = 1
-	binary.BigEndian.PutUint16(dh[6:8], uint16(48+len(dirName)))
+	binary.BigEndian.PutUint16(dh[6:8], uint16(len(dh)))
 	dh[9] = sit5FlagDir
 	binary.BigEndian.PutUint16(dh[30:32], uint16(len(dirName)))
 	binary.BigEndian.PutUint16(dh[46:48], 1) // 1 child
-	arc.Write(dh[:])
-	arc.WriteString(dirName)
+	copy(dh[48:], dirName)
+	stampSit5HeaderCRC(dh)
+	arc.Write(dh)
 	arc.Write(make([]byte, 14+22)) // block 2 for version 1
 
 	// Directory sentinel (datalength == 0xFFFFFFFF)
-	var sent [48]byte
+	sent := make([]byte, 48)
 	binary.BigEndian.PutUint32(sent[0:4], sit5ID)
 	sent[4] = 1
 	binary.BigEndian.PutUint16(sent[6:8], 48)
 	sent[9] = sit5FlagDir
 	binary.BigEndian.PutUint32(sent[34:38], 0xFFFFFFFF)
-	arc.Write(sent[:])
+	stampSit5HeaderCRC(sent)
+	arc.Write(sent)
 
 	// Child file inside "folder" with Arsenic data + stored resource fork.
 	fileName := "hello.txt"
@@ -517,18 +512,19 @@ func TestStuffIt5Format(t *testing.T) {
 	fileComp := encodeArsenic(fileData)
 	rsrcData := []byte("RES5")
 
-	var fh [48]byte
+	fh := make([]byte, 48+len(fileName))
 	binary.BigEndian.PutUint32(fh[0:4], sit5ID)
 	fh[4] = 1
-	binary.BigEndian.PutUint16(fh[6:8], uint16(48+len(fileName)))
+	binary.BigEndian.PutUint16(fh[6:8], uint16(len(fh)))
 	fh[9] = 0
 	binary.BigEndian.PutUint32(fh[26:30], dirOff)
 	binary.BigEndian.PutUint16(fh[30:32], uint16(len(fileName)))
 	binary.BigEndian.PutUint32(fh[34:38], uint32(len(fileData)))
 	binary.BigEndian.PutUint32(fh[38:42], uint32(len(fileComp)))
 	fh[46] = 15 // Arsenic
-	arc.Write(fh[:])
-	arc.WriteString(fileName)
+	copy(fh[48:], fileName)
+	stampSit5HeaderCRC(fh)
+	arc.Write(fh)
 
 	// Block 2 (version 1 -> 14 + 22 = 36 bytes) with hasRsrc bit set.
 	b2 := make([]byte, 36)
@@ -550,14 +546,137 @@ func TestStuffIt5Format(t *testing.T) {
 		t.Fatalf("Probe = %+v, want Exact / StuffIt 5", pr)
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["folder/hello.txt"], fileData) {
-		t.Fatalf("folder/hello.txt mismatch: got %q", sink.files["folder/hello.txt"])
+	if !bytes.Equal(sink.Files["folder/hello.txt"], fileData) {
+		t.Fatalf("folder/hello.txt mismatch: got %q", sink.Files["folder/hello.txt"])
 	}
-	if !bytes.Equal(sink.files["folder/hello.txt.rsrc"], rsrcData) {
+	if !bytes.Equal(sink.Files["folder/hello.txt.rsrc"], rsrcData) {
 		t.Fatalf("folder/hello.txt.rsrc mismatch")
+	}
+
+	// B3 regression: corrupting StuffIt 5 entry header must fail Probe/Extract via CRC-16.
+	bad := append([]byte(nil), raw...)
+	bad[105] ^= 0xFF
+	if pr2 := f.Probe(bytes.NewReader(bad), int64(len(bad))); pr2.Confidence != format.ConfidenceNone {
+		t.Fatalf("expected ConfidenceNone for corrupt StuffIt 5 header CRC, got %v", pr2)
+	}
+}
+
+func TestStuffItMethods2And3AndDynamicMethod13(t *testing.T) {
+	// 1. Method 2 (14-bit Unix compress LZW): encode "ABABAB" (codes 'A','B',257,257)
+	var m2BW lsbBitWriter
+	for _, c := range []uint32{'A', 'B', 257, 257} {
+		m2BW.writeBits(c, 9)
+	}
+	m2Orig := []byte("ABABAB")
+	m2Comp := m2BW.flush()
+
+	// 2. Method 3 (PackIt/StuffIt pre-order binary Huffman) -> covers packit.DecodeHuffman!
+	// Minimal 2-leaf tree: 0 (internal), 1 'A', 1 'B'; then bits 0,1,0,1,0,1 => "ABABAB".
+	m3Orig := []byte("ABABAB")
+	var m3Buf bytes.Buffer
+	var cur byte
+	nb := 0
+	putBitMSB := func(b byte) {
+		cur = (cur << 1) | (b & 1)
+		nb++
+		if nb == 8 {
+			m3Buf.WriteByte(cur)
+			cur = 0
+			nb = 0
+		}
+	}
+	putByteMSB := func(v byte) {
+		for i := 7; i >= 0; i-- {
+			putBitMSB((v >> uint(i)) & 1)
+		}
+	}
+	putBitMSB(0)
+	putBitMSB(1)
+	putByteMSB('A')
+	putBitMSB(1)
+	putByteMSB('B')
+	for _, bit := range []byte{0, 1, 0, 1, 0, 1} {
+		putBitMSB(bit)
+	}
+	if nb > 0 {
+		m3Buf.WriteByte(cur << uint(8-nb))
+	}
+	m3Comp := m3Buf.Bytes()
+
+	// 3. Method 13 dynamic meta-coded tables (code == 0, shared first=second, 10 offset codes).
+	// Encode all 321 main symbols with length 9 (meta symbol 8 -> length=9) using opcodes 36/35/34,
+	// and all 10 offset symbols with length 4 (meta symbol 3 -> length=4).
+	var bw lsbBitWriter
+	writeMeta := func(sym int) {
+		bw.writeBits(uint32(m13MetaCodes[sym]), m13MetaCodeLengths[sym])
+	}
+	bw.writeBits(0x08, 8) // code=0 (dynamic), bit 3=1 (second=first), low3=0 (10 offset codes)
+	// First table (321 symbols all length 9):
+	writeMeta(8) // i=0 -> length=9
+	// Remaining 320 entries via opcode 36 (each emits 10+63+1 = 74 entries): 4*74 = 296, rem = 24
+	for k := 0; k < 4; k++ {
+		writeMeta(36)
+		bw.writeBits(63, 6)
+	}
+	// 24 remaining -> opcode 36 with extra=13 emits 10+13+1 = 24!
+	writeMeta(36)
+	bw.writeBits(13, 6)
+	// Offset table (10 symbols all length 4):
+	writeMeta(3) // i=0 -> length=4
+	// 9 remaining -> opcode 35 with extra=6 emits 2+6+1 = 9!
+	writeMeta(35)
+	bw.writeBits(6, 3)
+
+	// Canonical codes for 321 symbols of length 9: symbol s -> 9-bit code s!
+	// Canonical codes for 10 offset symbols of length 4: symbol s -> 4-bit code s!
+	m13DynOrig := []byte("HELLOHELLO")
+	for _, b := range []byte("HELLO") {
+		bw.writeCanonicalMSB(uint32(b), 9)
+	}
+	// Match length 5 -> sym 0x100 + (5-3) = 258
+	bw.writeCanonicalMSB(258, 9)
+	// Offset 5 -> bitLen=3 -> (1<<2) + 0 + 1 = 5
+	bw.writeCanonicalMSB(3, 4)
+	bw.writeBits(0, 2)
+	bw.writeCanonicalMSB(0x140, 9) // EOF
+	m13DynComp := bw.flush()
+
+	var body bytes.Buffer
+	body.Write(buildClassicMember(0, 2, "m2.txt", nil, nil, m2Orig, m2Comp))
+	body.Write(buildClassicMember(0, 3, "m3.txt", nil, nil, m3Orig, m3Comp))
+	body.Write(buildClassicMember(0, 13, "m13dyn.txt", nil, nil, m13DynOrig, m13DynComp))
+
+	var arc bytes.Buffer
+	var ahdr [22]byte
+	copy(ahdr[0:4], "SIT!")
+	binary.BigEndian.PutUint16(ahdr[4:6], 3)
+	binary.BigEndian.PutUint32(ahdr[6:10], uint32(22+body.Len()))
+	copy(ahdr[10:14], "rLau")
+	ahdr[14] = 1
+	arc.Write(ahdr[:])
+	arc.Write(body.Bytes())
+
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(arc.Bytes()), int64(arc.Len()), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract extra methods error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["m2.txt"], m2Orig) {
+		t.Fatalf("m2.txt mismatch: %q", sink.Files["m2.txt"])
+	}
+	if !bytes.Equal(sink.Files["m3.txt"], m3Orig) {
+		t.Fatalf("m3.txt mismatch: %q", sink.Files["m3.txt"])
+	}
+	if !bytes.Equal(sink.Files["m13dyn.txt"], m13DynOrig) {
+		t.Fatalf("m13dyn.txt mismatch: %q", sink.Files["m13dyn.txt"])
+	}
+
+	// B5 regression: oversubscribed canonical table must fail cleanly.
+	if _, err := buildCanonicalTrie([]int{1, 1, 1}); err == nil {
+		t.Fatal("expected error for oversubscribed Method 13 prefix table")
 	}
 }

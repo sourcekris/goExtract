@@ -307,7 +307,14 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			if maxBits < 9 || maxBits > 16 {
 				return fmt.Errorf("arcfs: invalid LZW maxBits %d for %q", maxBits, m.name)
 			}
-			cfg := lzwstd.UnixCompressConfig(maxBits, archiveutil.DefaultMaxMemberBytes)
+			lzwCap := m.origSize*2 + 4096
+			if lzwCap < 65536 {
+				lzwCap = 65536
+			}
+			if lzwCap > archiveutil.DefaultMaxMemberBytes {
+				lzwCap = archiveutil.DefaultMaxMemberBytes
+			}
+			cfg := lzwstd.UnixCompressConfig(maxBits, lzwCap)
 			cfg.TolerateTrailingJunk = true
 			var lzwOut bytes.Buffer
 			if err := lzwstd.Decode(sr, &lzwOut, cfg); err != nil {

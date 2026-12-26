@@ -3,28 +3,12 @@ package nufx
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 // --- Test encoders for ShrinkIt RLE + LZW/1 + LZW/2 ---
 
@@ -243,9 +227,9 @@ func buildNuFXRecord(name string, method uint16, origData, compData, rsrcData []
 	}
 
 	writeThread(0, 3, 0, 0, 0, uint32(len(name)), uint32(len(name)))
-	writeThread(1, 2, method, 0, crc16.UpdateXMODEM(0xFFFF, origData), uint32(len(origData)), uint32(len(compData)))
+	writeThread(1, 2, method, 0, crc16.ChecksumIBM3740(origData), uint32(len(origData)), uint32(len(compData)))
 	if len(rsrcData) > 0 {
-		writeThread(2, 2, 0, 2, crc16.UpdateXMODEM(0xFFFF, rsrcData), uint32(len(rsrcData)), uint32(len(rsrcData)))
+		writeThread(2, 2, 0, 2, crc16.ChecksumIBM3740(rsrcData), uint32(len(rsrcData)), uint32(len(rsrcData)))
 	}
 
 	binary.LittleEndian.PutUint16(hdr[4:6], crc16.ChecksumXMODEM(hdr[6:]))
@@ -298,20 +282,20 @@ func TestNuFXStoreLZW1LZW2(t *testing.T) {
 		t.Fatalf("len(entries) = %d, want 4", len(entries))
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["DIR/README.TXT"], storeData) {
+	if !bytes.Equal(sink.Files["DIR/README.TXT"], storeData) {
 		t.Fatalf("DIR/README.TXT mismatch")
 	}
-	if !bytes.Equal(sink.files["DIR/README.TXT.rsrc"], rsrcData) {
+	if !bytes.Equal(sink.Files["DIR/README.TXT.rsrc"], rsrcData) {
 		t.Fatalf("DIR/README.TXT.rsrc mismatch")
 	}
-	if !bytes.Equal(sink.files["LZW1.BIN"], lzw1Data) {
+	if !bytes.Equal(sink.Files["LZW1.BIN"], lzw1Data) {
 		t.Fatalf("LZW1.BIN mismatch")
 	}
-	if !bytes.Equal(sink.files["LZW2.BIN"], lzw2Data) {
+	if !bytes.Equal(sink.Files["LZW2.BIN"], lzw2Data) {
 		t.Fatalf("LZW2.BIN mismatch")
 	}
 
@@ -320,5 +304,136 @@ func TestNuFXStoreLZW1LZW2(t *testing.T) {
 	corrupt[10] ^= 0xFF
 	if pr2 := f.Probe(bytes.NewReader(corrupt), int64(len(corrupt))); pr2.Confidence != format.ConfidenceNone {
 		t.Fatalf("expected ConfidenceNone for corrupt master CRC, got %v", pr2.Confidence)
+	}
+}
+
+func TestNuFXLZW2TrailingClearAndZeroEOFNameAndDisk(t *testing.T) {
+	// B1 regression: LZW/2 chunk 1 ends with a trailing 0x100 clear code inside cmprLen,
+	// so chunk 2 starts with a reset dictionary!
+	const rleChar = 0xDB
+	plain := append(bytes.Repeat([]byte("CHUNK1-CLEAR-TEST! "), 220), bytes.Repeat([]byte("CHUNK2-FRESH-DICT! "), 40)...)
+	chunk1 := make([]byte, nufxChunkSize)
+	copy(chunk1, plain[:nufxChunkSize])
+	chunk2 := make([]byte, nufxChunkSize)
+	copy(chunk2, plain[nufxChunkSize:])
+
+	rle1 := encodeShrinkItRLE(chunk1, rleChar)
+	rle2 := encodeShrinkItRLE(chunk2, rleChar)
+
+	// Encode chunk 1 with an explicit trailing clear code 0x100 right after the last symbol.
+	enc1 := newLZWEncoder(true)
+	var b1 bytes.Buffer
+	var bitBuf uint32
+	nbits := 0
+	writeCode := func(buf *bytes.Buffer, code, width int) {
+		bitBuf |= uint32(code) << uint(nbits)
+		nbits += width
+		for nbits >= 8 {
+			buf.WriteByte(byte(bitBuf & 0xFF))
+			bitBuf >>= 8
+			nbits -= 8
+		}
+	}
+	prefix := int(rle1[0])
+	for i := 1; i < len(rle1); i++ {
+		c := rle1[i]
+		key := (uint32(prefix) << 8) | uint32(c)
+		if code, ok := enc1.table[key]; ok {
+			prefix = code
+			continue
+		}
+		writeCode(&b1, prefix, enc1.currBits)
+		enc1.addEntry(prefix, c)
+		prefix = int(c)
+	}
+	writeCode(&b1, prefix, enc1.currBits)
+	writeCode(&b1, 256, enc1.currBits) // trailing clear code inside chunk 1!
+	if nbits > 0 {
+		b1.WriteByte(byte(bitBuf & 0xFF))
+	}
+	lzw1Bytes := b1.Bytes()
+
+	// Because chunk 1 ended with 0x100, chunk 2 encodes with a brand-new dictionary!
+	enc2 := newLZWEncoder(true)
+	lzw2Bytes := enc2.encode(rle2)
+
+	var lzw2Stream bytes.Buffer
+	lzw2Stream.Write([]byte{0, rleChar})
+	_ = binary.Write(&lzw2Stream, binary.LittleEndian, uint16(len(rle1))|0x8000)
+	_ = binary.Write(&lzw2Stream, binary.LittleEndian, uint16(len(lzw1Bytes)+4))
+	lzw2Stream.Write(lzw1Bytes)
+	_ = binary.Write(&lzw2Stream, binary.LittleEndian, uint16(len(rle2))|0x8000)
+	_ = binary.Write(&lzw2Stream, binary.LittleEndian, uint16(len(lzw2Bytes)+4))
+	lzw2Stream.Write(lzw2Bytes)
+
+	// B2 regression: filename thread with threadEOF == 0 and compLen == len(name) (plus NUL padding).
+	nameBuf := append([]byte("CLEARED.BIN"), 0, 0, 0)
+	const attrib = 58
+	hdr := make([]byte, attrib+2*16)
+	copy(hdr[0:4], nufxRecordMagic)
+	binary.LittleEndian.PutUint16(hdr[6:8], attrib)
+	binary.LittleEndian.PutUint16(hdr[8:10], 3)
+	binary.LittleEndian.PutUint32(hdr[10:14], 2)
+	binary.LittleEndian.PutUint16(hdr[14:16], 1)
+	binary.LittleEndian.PutUint16(hdr[16:18], '/')
+	// Filename thread: origLen=0, compLen=len(nameBuf)
+	binary.LittleEndian.PutUint16(hdr[attrib:attrib+2], 3)
+	binary.LittleEndian.PutUint32(hdr[attrib+8:attrib+12], 0)
+	binary.LittleEndian.PutUint32(hdr[attrib+12:attrib+16], uint32(len(nameBuf)))
+	// Data thread: method 3 (LZW/2)
+	t1 := attrib + 16
+	binary.LittleEndian.PutUint16(hdr[t1:t1+2], 2)
+	binary.LittleEndian.PutUint16(hdr[t1+2:t1+4], 3)
+	binary.LittleEndian.PutUint16(hdr[t1+6:t1+8], crc16.ChecksumIBM3740(plain))
+	binary.LittleEndian.PutUint32(hdr[t1+8:t1+12], uint32(len(plain)))
+	binary.LittleEndian.PutUint32(hdr[t1+12:t1+16], uint32(lzw2Stream.Len()))
+	binary.LittleEndian.PutUint16(hdr[4:6], crc16.ChecksumXMODEM(hdr[6:]))
+
+	// Second record: Disk image thread (class=2, kind=1, extraType=2 blocks * 512 bytes = 1024)
+	diskImg := bytes.Repeat([]byte{0xAA, 0x55}, 512)
+	dhdr := make([]byte, attrib+2*16)
+	copy(dhdr[0:4], nufxRecordMagic)
+	binary.LittleEndian.PutUint16(dhdr[6:8], attrib)
+	binary.LittleEndian.PutUint16(dhdr[8:10], 3)
+	binary.LittleEndian.PutUint32(dhdr[10:14], 2)
+	binary.LittleEndian.PutUint16(dhdr[14:16], 1)
+	binary.LittleEndian.PutUint16(dhdr[16:18], '/')
+	binary.LittleEndian.PutUint32(dhdr[26:30], 2)   // extraType = 2 blocks
+	binary.LittleEndian.PutUint16(dhdr[30:32], 512) // storageType = 512 bytes/block
+	binary.LittleEndian.PutUint16(dhdr[attrib:attrib+2], 3)
+	binary.LittleEndian.PutUint32(dhdr[attrib+8:attrib+12], 4)
+	binary.LittleEndian.PutUint32(dhdr[attrib+12:attrib+16], 4)
+	binary.LittleEndian.PutUint16(dhdr[t1:t1+2], 2)
+	binary.LittleEndian.PutUint16(dhdr[t1+4:t1+6], 1) // kind=1 disk image
+	binary.LittleEndian.PutUint16(dhdr[t1+6:t1+8], crc16.ChecksumIBM3740(diskImg))
+	binary.LittleEndian.PutUint32(dhdr[t1+12:t1+16], uint32(len(diskImg)))
+	binary.LittleEndian.PutUint16(dhdr[4:6], crc16.ChecksumXMODEM(dhdr[6:]))
+
+	var recs bytes.Buffer
+	recs.Write(hdr)
+	recs.Write(nameBuf)
+	recs.Write(lzw2Stream.Bytes())
+	recs.Write(dhdr)
+	recs.WriteString("DISK")
+	recs.Write(diskImg)
+
+	var mhdr [masterHeaderSize]byte
+	copy(mhdr[0:6], nufxMasterMagic)
+	binary.LittleEndian.PutUint32(mhdr[8:12], 2)
+	binary.LittleEndian.PutUint16(mhdr[28:30], 2)
+	binary.LittleEndian.PutUint32(mhdr[38:42], uint32(masterHeaderSize+recs.Len()))
+	binary.LittleEndian.PutUint16(mhdr[6:8], crc16.ChecksumXMODEM(mhdr[8:48]))
+
+	raw := append(mhdr[:], recs.Bytes()...)
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract B1/B2/disk failed: %v", err)
+	}
+	if !bytes.Equal(sink.Files["CLEARED.BIN"], plain) {
+		t.Fatalf("CLEARED.BIN mismatch")
+	}
+	if !bytes.Equal(sink.Files["DISK.po"], diskImg) {
+		t.Fatalf("DISK.po mismatch")
 	}
 }

@@ -7,14 +7,12 @@ import (
 	"io"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
 const headerSize = 128
-
-// Classic Mac HFS epoch is 1904-01-01 00:00:00 UTC.
-var macEpoch1904 = time.Date(1904, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func init() {
 	format.Register(&Format{})
@@ -145,11 +143,7 @@ func parseHeader(r io.ReaderAt, size int64) (*parsedMacBinary, error) {
 		conf = format.ConfidenceHeuristic
 	}
 
-	var modTime time.Time
-	modRaw := binary.BigEndian.Uint32(b[95:99])
-	if modRaw > 0 {
-		modTime = macEpoch1904.Add(time.Duration(modRaw) * time.Second)
-	}
+	modTime := archtime.FromMac1904(binary.BigEndian.Uint32(b[95:99]))
 
 	return &parsedMacBinary{
 		version:    version,

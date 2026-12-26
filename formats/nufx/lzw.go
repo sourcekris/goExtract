@@ -97,8 +97,11 @@ func (d *shrinkItLZW) decodeChunk(src []byte, expectedLen int, stopAtExpected bo
 			c = int(d.parent[c])
 		}
 		for i := sp - 1; i >= 0; i-- {
-			if stopAtExpected && len(out) >= expectedLen {
-				break
+			if len(out) >= expectedLen {
+				if stopAtExpected {
+					break
+				}
+				return fmt.Errorf("nufx/lzw: decoded output exceeds chunk length %d", expectedLen)
 			}
 			out = append(out, d.stack[i])
 		}
@@ -319,7 +322,7 @@ func decodeLZW2(raw []byte, origLen int64) ([]byte, error) {
 				dec.reset()
 			}
 			needClear = false
-			intermed, _, err = dec.decodeChunk(raw[pos:pos+cmprLen], intermedLen, true)
+			intermed, _, err = dec.decodeChunk(raw[pos:pos+cmprLen], intermedLen, false)
 			if err != nil {
 				return nil, err
 			}

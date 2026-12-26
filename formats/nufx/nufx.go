@@ -248,12 +248,19 @@ func parseArchive(r io.ReaderAt, size int64) (masterVer uint16, entries []nufxEn
 		}
 
 		// Determine filename (prefer filename thread over old-style header filename).
+		// Some ShrinkIt v1/v2 archives leave threadEOF == 0 and store the name in compLen.
 		name := oldName
-		if nameThread != nil && nameThread.origLen > 0 && nameThread.origLen <= 1024 && nameThread.method == 0 {
-			nb, err := archiveutil.ReadSlice(r, size, nameThread.dataOffset, nameThread.origLen)
-			if err == nil {
-				if s := cleanNuFXFilename(nb, filesysID, sep); s != "" {
-					name = s
+		if nameThread != nil && nameThread.method == 0 {
+			fnLen := nameThread.origLen
+			if fnLen == 0 {
+				fnLen = nameThread.compLen
+			}
+			if fnLen > 0 && fnLen <= 1024 && fnLen <= nameThread.compLen {
+				nb, err := archiveutil.ReadSlice(r, size, nameThread.dataOffset, fnLen)
+				if err == nil {
+					if s := cleanNuFXFilename(nb, filesysID, sep); s != "" {
+						name = s
+					}
 				}
 			}
 		}
@@ -357,7 +364,7 @@ func decodeThread(r io.ReaderAt, size int64, t nufxThread) ([]byte, error) {
 	}
 	if t.checkCRC {
 		// NuFX v2/v3 data/rsrc threads use CRC-16/IBM3740 (CCITT-FALSE: poly 0x1021, init 0xFFFF).
-		if got := crc16.UpdateXMODEM(0xFFFF, out); got != t.crc16 {
+		if got := crc16.ChecksumIBM3740(out); got != t.crc16 {
 			return nil, fmt.Errorf("nufx: thread CRC-16 mismatch (expected %04X, got %04X)", t.crc16, got)
 		}
 	}

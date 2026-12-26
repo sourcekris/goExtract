@@ -70,3 +70,40 @@ func TestSparkStoreRLE90AndNestedSubdir(t *testing.T) {
 		t.Fatalf("Docs/README = %q, want AAAAABBBBB", sink.Files["Docs/README"])
 	}
 }
+
+func TestSparkMethodFFCompressedLZW(t *testing.T) {
+	// Encode "ABABAB" in 9-bit LSB Unix compress LZW (maxBits=12 prefix byte).
+	// Codes: 'A'(65), 'B'(66), 257("AB"), 257("AB") => 4 * 9 bits = 36 bits.
+	codes := []uint32{'A', 'B', 257, 257}
+	var lzwBuf bytes.Buffer
+	lzwBuf.WriteByte(12) // maxBits = 12
+	var bitBuf uint64
+	nbits := 0
+	for _, c := range codes {
+		bitBuf |= uint64(c) << uint(nbits)
+		nbits += 9
+		for nbits >= 8 {
+			lzwBuf.WriteByte(byte(bitBuf & 0xFF))
+			bitBuf >>= 8
+			nbits -= 8
+		}
+	}
+	if nbits > 0 {
+		lzwBuf.WriteByte(byte(bitBuf & 0xFF))
+	}
+
+	orig := []byte("ABABAB")
+	var arc bytes.Buffer
+	arc.Write(buildSparkMember(0xFF, "LZW.TXT", lzwBuf.Bytes(), orig, 0xFFFFF048, 0x12345678))
+	arc.Write([]byte{0x1A, 0x80})
+
+	raw := arc.Bytes()
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract 0xFF error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["LZW.TXT"], orig) {
+		t.Fatalf("LZW.TXT = %q, want %q", sink.Files["LZW.TXT"], orig)
+	}
+}

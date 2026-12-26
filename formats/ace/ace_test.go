@@ -3,27 +3,12 @@ package ace
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
+	"math/bits"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 // aceBitWriter packs bits MSB-first into 32-bit little-endian words (matching aceBitStream).
 type aceBitWriter struct {
@@ -243,18 +228,22 @@ func TestAceV1V2StoreLZ77BlockedAndEXE(t *testing.T) {
 		t.Fatalf("Probe = %+v, want Exact / ACE 2.0", pr)
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["store.txt"], storeData) {
+	if !bytes.Equal(sink.Files["store.txt"], storeData) {
 		t.Fatalf("store.txt mismatch")
 	}
-	if !bytes.Equal(sink.files["sub/lz77.bin"], lz77Data) {
+	if !bytes.Equal(sink.Files["sub/lz77.bin"], lz77Data) {
 		t.Fatalf("sub/lz77.bin mismatch")
 	}
-	if !bytes.Equal(sink.files["prog.exe"], exeData) {
-		t.Fatalf("prog.exe mismatch: got %x, want %x", sink.files["prog.exe"], exeData)
+	if !bytes.Equal(sink.Files["prog.exe"], exeData) {
+		t.Fatalf("prog.exe mismatch: got %x, want %x", sink.Files["prog.exe"], exeData)
+	}
+	entries, err := f.List(bytes.NewReader(raw), int64(len(raw)), format.ExtractOptions{})
+	if err != nil || len(entries) != 3 {
+		t.Fatalf("List = (%d, %v), want 3", len(entries), err)
 	}
 
 	// Verify SFX stub scanning works too.
@@ -264,5 +253,244 @@ func TestAceV1V2StoreLZ77BlockedAndEXE(t *testing.T) {
 	prSFX := f.Probe(bytes.NewReader(sfx), int64(len(sfx)))
 	if prSFX.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe(SFX) = %+v, want Exact", prSFX)
+	}
+}
+
+func writeUniformTreeWithMax(bw *aceBitWriter, numSyms, width, maxWidth int) map[int]uint32 {
+	bw.writeBits(uint32(numSyms-1), 9)
+	bw.writeBits(uint32(width-1), 4)
+	bw.writeBits(2, 4)
+	bw.writeBits(1, 3)
+	bw.writeBits(1, 3)
+	bw.writeBits(0, 3)
+	bw.writeBits(0, 1)
+	for i := 1; i < numSyms; i++ {
+		bw.writeBits(1, 1)
+	}
+	widths := make([]int, numSyms)
+	for i := range widths {
+		widths[i] = width
+	}
+	tree, err := makeHuffTree(widths, maxWidth)
+	if err != nil {
+		panic(err)
+	}
+	symToCode := make(map[int]uint32, numSyms)
+	shift := uint(maxWidth - width)
+	for code := 0; code < len(tree.codes); code += 1 << shift {
+		symToCode[tree.codes[code]] = uint32(code) >> shift
+	}
+	return symToCode
+}
+
+func writeGolombRice(bw *aceBitWriter, val, rBits int, signed bool) {
+	u := val
+	if signed {
+		if val < 0 {
+			u = ((-val - 1) << 1) | 1
+		} else {
+			u = val << 1
+		}
+	}
+	if rBits > 0 {
+		bw.writeBits(uint32(u&((1<<uint(rBits))-1)), rBits)
+	}
+	q := u >> uint(rBits)
+	for i := 0; i < q; i++ {
+		bw.writeBits(1, 1)
+	}
+	bw.writeBits(0, 1)
+}
+
+func TestAceDeltaSoundPicSolidAndDistHist(t *testing.T) {
+	// 1. Solid archive: file1 stored ("SOLID-DICT-PAYLOAD!"), file2 LZ77 back-referencing file1
+	//    AND exercising DistHist.retrieve (symbol 256).
+	f1Data := []byte("SOLID-DICT-PAYLOAD!")
+	var bwSolid aceBitWriter
+	mMap := writeUniformTree(&bwSolid, 284, 9)
+	lMap := writeUniformTree(&bwSolid, 255, 8)
+	// Emit 2 matches referencing f1Data ("SOLID-DICT" at dist 19, then same dist via DistHist sym 256!)
+	bwSolid.writeBits(2, 15) // 2 symbols
+	// Match 1: dist = 19 (copyDist = 18 => bits=5, 16+2=18 => sym 265, extra 2 in 4 bits), len=10 => lenSym=8
+	bwSolid.writeBits(mMap[265], 9)
+	bwSolid.writeBits(2, 4)
+	bwSolid.writeBits(lMap[8], 8)
+	// Match 2: DistHist retrieve(0) (sym 256) => copyDist=18 => dist=19, len=9 => lenSym=7 ("-PAYLOAD!")
+	// Wait: after appending 10 bytes ("SOLID-DICT"), "-PAYLOAD!" is at dist 19 again!
+	bwSolid.writeBits(mMap[256], 9)
+	bwSolid.writeBits(lMap[7], 8)
+	f2Want := []byte("SOLID-DICT-PAYLOAD!")
+
+	// 2. ACE 2.0 Blocked MODE_LZ77_DELTA (2 planes, 8 bytes -> [10,20,11,22,12,24,13,26])
+	deltaWant := []byte{10, 20, 11, 22, 12, 24, 13, 26}
+	// Plane 0: 10,11,12,13; Plane 1: 20,22,24,26 => interleaved=[10,11,12,13,20,22,24,26]
+	// Running diff: [10, 1, 1, 1, 7, 2, 2, 2]
+	deltaEncoded := []byte{10, 1, 1, 1, 7, 2, 2, 2}
+	var bwDelta aceBitWriter
+	dm := writeUniformTree(&bwDelta, 284, 9)
+	_ = writeUniformTree(&bwDelta, 255, 8)
+	bwDelta.writeBits(uint32(1+len(deltaEncoded)), 15)
+	bwDelta.writeBits(dm[lzTypeCode], 9)
+	bwDelta.writeBits(modeLZ77Delta, 8)
+	bwDelta.writeBits(2, 8)  // deltaDist = 2 planes
+	bwDelta.writeBits(8, 17) // deltaLen = 8 bytes
+	for _, b := range deltaEncoded {
+		bwDelta.writeBits(dm[int(b)], 9)
+	}
+
+	// 3. ACE 2.0 Blocked MODE_SOUND_8 (mono 8-bit sound, 40 bytes -> exercises predictor + 32-byte adjust)
+	soundWant := make([]byte, 40)
+	for i := range soundWant {
+		soundWant[i] = byte(i * 3)
+	}
+	var bwSound aceBitWriter
+	sm := writeUniformTree(&bwSound, 284, 9)
+	_ = writeUniformTree(&bwSound, 255, 8)
+	bwSound.writeBits(1, 15)
+	bwSound.writeBits(sm[lzTypeCode], 9)
+	bwSound.writeBits(modeSound8, 8)
+	// Sound block: 3 Huffman trees (maxWidth=10, numCodes=289 -> width 9) + 15-bit sym count.
+	sMaps := [3]map[int]uint32{}
+	for k := 0; k < 3; k++ {
+		sMaps[k] = writeUniformTreeWithMax(&bwSound, soundNumCodes, 9, soundMaxWidth)
+	}
+	bwSound.writeBits(uint32(len(soundWant)), 15)
+	// Mirror soundChannel state to compute exact residual symbols for soundWant!
+	var sim soundChannel
+	for _, target := range soundWant {
+		pred := sim.rarPredict()
+		diff := byte(int(target) - pred)
+		// Reverse mapping of (val&1 ? 255-(val>>1) : val>>1):
+		var rawVal int
+		if diff < 128 {
+			rawVal = int(diff) << 1
+		} else {
+			rawVal = ((255 - int(diff)) << 1) | 1
+		}
+		model := sim.adaptModelUse
+		bwSound.writeBits(sMaps[model][soundRunLenCodes+rawVal], 9)
+		sim.adaptModelCnt = ((sim.adaptModelCnt * 7) >> 3) + rawVal
+		if sim.adaptModelCnt > 40 {
+			sim.adaptModelUse = 1
+		} else {
+			sim.adaptModelUse = 0
+		}
+		sim.rarAdjust(int(int8(target)))
+	}
+
+	// 4. ACE 2.0 Blocked MODE_PIC (width=6, planes=2, 2 rows = 12 bytes, PixelDecoder0 + PixelDecoder1)
+	picWant := []byte{10, 15, 12, 18, 14, 20, 11, 17, 13, 19, 15, 21}
+	var bwPic aceBitWriter
+	pm := writeUniformTree(&bwPic, 284, 9)
+	_ = writeUniformTree(&bwPic, 255, 8)
+	bwPic.writeBits(1, 15)
+	bwPic.writeBits(pm[lzTypeCode], 9)
+	bwPic.writeBits(modePic, 8)
+	writeGolombRice(&bwPic, 6, 12, false) // width = 6
+	writeGolombRice(&bwPic, 2, 2, false)  // planes = 2
+	// Mirror picDecoder state for 2 rows to generate exact Golomb-Rice residuals!
+	m0, m1 := newPicErrModel(), newPicErrModel()
+	prevRow := make([]byte, 8)
+	for rIdx := 0; rIdx < 2; rIdx++ {
+		bwPic.writeBits(1, 1) // row present
+		targetRow := picWant[rIdx*6 : (rIdx+1)*6]
+		row := make([]byte, 8)
+		atPrev := func(i int) int {
+			if i < 0 {
+				i += len(prevRow)
+			}
+			return int(prevRow[i])
+		}
+		for plane := 0; plane < 2; plane++ {
+			var model *picErrModel
+			var pd pixelDecoder
+			if plane == 0 {
+				model = m0
+				pd = newPixelDecoder(0)
+			} else {
+				model = m1
+				bwPic.writeBits(1, 2) // PixelDecoder1
+				pd = newPixelDecoder(1)
+			}
+			pd.updateD(atPrev(plane), atPrev(plane-1))
+			for col := plane; col < 6; col += 2 {
+				pd.shift()
+				pd.updateD(atPrev(col+2), atPrev(col+1))
+				ctx := &model[pd.contextIdx()]
+				ctx.usedCounter++
+				r := ctx.averageCounter / ctx.usedCounter
+				pred := pd.predict(ctx.predictorNumber)
+				// Desired pd.x so produce(row[col-1]) == targetRow[col]
+				var wantX byte
+				if plane == 0 {
+					wantX = targetRow[col]
+				} else {
+					wantX = byte(int(targetRow[col]) - int(row[col-1]) + 128)
+				}
+				eps := int(int8(int(wantX) - pred))
+				writeGolombRice(&bwPic, eps, bits.Len(uint(r)), true)
+				pd.x = int(wantX)
+				ctx.averageCounter += absInt(eps)
+				if ctx.usedCounter == 128 {
+					ctx.usedCounter >>= 1
+					ctx.averageCounter >>= 1
+				}
+				best := 0
+				scale := false
+				for i := 0; i < 4; i++ {
+					diff := (pd.x - pd.predict(i)) & 0xFF
+					ctx.errorCounters[i] += picDifBitWidth[diff]
+					if ctx.errorCounters[i] < ctx.errorCounters[best] {
+						best = i
+					}
+					if ctx.errorCounters[i] > 0x7F {
+						scale = true
+					}
+				}
+				ctx.predictorNumber = best
+				if scale {
+					for i := 0; i < 4; i++ {
+						ctx.errorCounters[i] >>= 1
+					}
+				}
+				refX := 0
+				if col > 0 {
+					refX = int(row[col-1])
+				}
+				row[col] = pd.produce(refX)
+			}
+		}
+		prevRow = row
+	}
+
+	var arc bytes.Buffer
+	arc.Write(buildMainHeader(flagV20Format | flagSolid))
+	arc.Write(buildFileHeader("f1.txt", compStored, f1Data, f1Data))
+	arc.Write(buildFileHeader("f2.txt", compLZ77, f2Want, bwSolid.flush()))
+	arc.Write(buildFileHeader("delta.bin", compBlocked, deltaWant, bwDelta.flush()))
+	arc.Write(buildFileHeader("sound.pcm", compBlocked, soundWant, bwSound.flush()))
+	arc.Write(buildFileHeader("img.raw", compBlocked, picWant, bwPic.flush()))
+
+	raw := arc.Bytes()
+	f := &Format{}
+	pr := f.Probe(bytes.NewReader(raw), int64(len(raw)))
+	if pr.Confidence != format.ConfidenceExact || pr.Variant != "ACE 2.0 (solid)" {
+		t.Fatalf("Probe = %+v, want Exact / ACE 2.0 (solid)", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract solid/delta/sound/pic error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["f2.txt"], f2Want) {
+		t.Fatalf("solid f2.txt = %q, want %q", sink.Files["f2.txt"], f2Want)
+	}
+	if !bytes.Equal(sink.Files["delta.bin"], deltaWant) {
+		t.Fatalf("delta.bin = %v, want %v", sink.Files["delta.bin"], deltaWant)
+	}
+	if !bytes.Equal(sink.Files["sound.pcm"], soundWant) {
+		t.Fatalf("sound.pcm mismatch")
+	}
+	if !bytes.Equal(sink.Files["img.raw"], picWant) {
+		t.Fatalf("img.raw = %v, want %v", sink.Files["img.raw"], picWant)
 	}
 }

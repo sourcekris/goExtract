@@ -47,6 +47,13 @@ func ChecksumXMODEM(data []byte) uint16 {
 	return UpdateXMODEM(0, data)
 }
 
+// ChecksumIBM3740 returns the CRC-16/IBM3740 (CCITT-FALSE: poly 0x1021,
+// non-reflected, init 0xFFFF, no final XOR) checksum of data — used by
+// Apple II NuFX/ShrinkIt v2/v3 data and resource threads.
+func ChecksumIBM3740(data []byte) uint16 {
+	return UpdateXMODEM(0xFFFF, data)
+}
+
 // UpdateARC updates a CRC-16/ARC (IBM/ANSI poly 0x8005 reflected 0xA001,
 // init 0x0000) checksum — used by ARC, LHA/LZH/LArc, ZOO, DWC, MDCD, and Crunch.
 func UpdateARC(crc uint16, data []byte) uint16 {

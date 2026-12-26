@@ -3,29 +3,13 @@ package packit
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"sort"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 type bitWriterMSB struct {
 	buf   bytes.Buffer
@@ -163,17 +147,17 @@ func TestPackItStoreAndHuffman(t *testing.T) {
 		t.Fatalf("len(entries) = %d, want 3", len(entries))
 	}
 
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract error: %v", err)
 	}
-	if !bytes.Equal(sink.files["readme.txt"], data1) {
+	if !bytes.Equal(sink.Files["readme.txt"], data1) {
 		t.Fatalf("readme.txt mismatch")
 	}
-	if !bytes.Equal(sink.files["readme.txt.rsrc"], rsrc1) {
+	if !bytes.Equal(sink.Files["readme.txt.rsrc"], rsrc1) {
 		t.Fatalf("readme.txt.rsrc mismatch")
 	}
-	if !bytes.Equal(sink.files["huff.txt"], data2) {
+	if !bytes.Equal(sink.Files["huff.txt"], data2) {
 		t.Fatalf("huff.txt mismatch")
 	}
 
