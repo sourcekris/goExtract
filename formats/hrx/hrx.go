@@ -115,10 +115,6 @@ func parseHRX(r io.ReaderAt, size int64) ([]hrxEntry, error) {
 	}
 
 	for idx, line := range lines {
-		// Ignore trailing empty element from final newline at EOF.
-		if idx == len(lines)-1 && line == "" {
-			break
-		}
 		if strings.HasPrefix(line, delim) {
 			rest := line[len(delim):]
 			if rest == "" {

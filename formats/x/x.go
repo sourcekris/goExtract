@@ -706,10 +706,12 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 			}
 			xlzTabUpdate(ctab[:], xlzChrCodes, sym, 1, xlzChrMax)
 			if ctab[xlzChrCodes+sym] == 3 {
+				// Matches X1DOS.EXE @ 0x4057a (HA asc.c): ces -= (ces > 1) ? 1 : (ces - 1),
+				// which unconditionally sets ces = 1 when ces <= 1 (including ces == 0).
 				if ces > 1 {
 					ces--
-				} else if ces > 0 {
-					ces = 1 // sub (ces-1) leaves 1
+				} else {
+					ces = 1
 				}
 			}
 
@@ -809,9 +811,10 @@ func decompressXLZ(src []byte, origSize uint64) ([]byte, error) {
 			}
 			xlzTabUpdate(ltab[:], xlzLenCodes, lSym, xlzLenStep, xlzLenMax)
 			if ltab[xlzLenCodes+lSym] == 0x18 {
+				// Matches X1DOS.EXE / HA asc.c: les -= (les > 8) ? 8 : (les - 1).
 				if les > xlzLenStep {
 					les -= xlzLenStep
-				} else if les > 0 {
+				} else {
 					les = 1
 				}
 			}

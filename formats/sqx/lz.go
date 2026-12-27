@@ -17,7 +17,50 @@ const (
 	sqxMaxLen     = 15
 	sqxMaxDict    = 0x800000 // up to 8 MiB dictionary for SQX 2.0
 	sqxOvershoot  = 0x10000
+
+	// SQX extended compressor flags (from sqx_h.h).
+	sqxExtFlagIA32  = 0x0002
+	sqxExtFlagDelta = 0x0004
+
+	sqxIA32Tag = 0xE8
+	sqxImgMin  = int32(-0x80000000)
+	sqxImgMax  = int32(0x7FFFFFFF)
 )
+
+type sqxFilter struct {
+	ia32           bool
+	imageSize      int32
+	imageLastCount int32
+}
+
+// reImage reverses SQX's x86 E8 CALL relative-to-absolute address transform
+// on each dictionary flush (ported from SQX1 SDK t_coder.c ReImage).
+func (f *sqxFilter) reImage(buf []byte) {
+	buflen := len(buf)
+	if buflen < 0x100 {
+		f.imageLastCount += int32(buflen)
+		return
+	}
+	lastCount := f.imageLastCount
+	imageSize := f.imageSize
+	for i := 0; i < buflen-7; i++ {
+		if buf[i] == sqxIA32Tag {
+			absA := int32(binary.LittleEndian.Uint32(buf[i+1 : i+5]))
+			if absA == sqxImgMin || absA == sqxImgMax {
+				i += 4
+				continue
+			}
+			pos := int32(i) + lastCount
+			if absA > 0 && absA < imageSize {
+				binary.LittleEndian.PutUint32(buf[i+1:i+5], uint32(absA-pos))
+			} else if -absA < pos && -absA > 0 {
+				binary.LittleEndian.PutUint32(buf[i+1:i+5], uint32(imageSize+absA))
+			}
+			i += 4
+		}
+	}
+	f.imageLastCount += int32(buflen)
+}
 
 var (
 	sqxL2Base  = [8]int{0, 4, 8, 16, 32, 64, 128, 192}
@@ -408,11 +451,10 @@ func (d *sqxDecoder) readBlockHeader(b *sqxBits, isV2 bool) (count, mode, thresh
 }
 
 func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, exVer, method byte) ([]byte, error) {
-	if filter != 0 {
-		return nil, fmt.Errorf("unsupported SQX preprocessor filter 0x%02X", filter)
-	}
-
 	if method == 6 {
+		if filter != 0 {
+			return nil, fmt.Errorf("unsupported SQX PPMd preprocessor filter 0x%02X", filter)
+		}
 		if (flags & sqxFileFlagSolid) == 0 {
 			d.ppmReady = false
 		}
@@ -470,8 +512,26 @@ func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, e
 	copy(scratch, packed)
 	bits := sqxBits{words: scratch, wordCount: padded / 4}
 
+	var flt sqxFilter
+	if filter != 0 {
+		lo, ok1 := bits.get(8)
+		hi, ok2 := bits.get(8)
+		if !ok1 || !ok2 {
+			return nil, errors.New("truncated SQX extended compressor flags")
+		}
+		extComp := uint16(lo) | (uint16(hi) << 8)
+		if (extComp &^ sqxExtFlagIA32) != 0 {
+			return nil, fmt.Errorf("unsupported SQX extended compressor flags 0x%04X", extComp)
+		}
+		if (extComp & sqxExtFlagIA32) != 0 {
+			flt.ia32 = true
+			flt.imageSize = int32(origSize)
+		}
+	}
+
 	out := make([]byte, origSize)
 	produced := 0
+	flushed := 0
 	outputCap := origSize + sqxOvershoot
 	remaining := origSize
 	count := 0
@@ -479,6 +539,19 @@ func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, e
 	threshold := 0
 	prev := 0
 	mask := d.dictSize - 1
+
+	flushOut := func() {
+		end := produced
+		if end > origSize {
+			end = origSize
+		}
+		if end > flushed {
+			if flt.ia32 {
+				flt.reImage(out[flushed:end])
+			}
+			flushed = end
+		}
+	}
 
 	repStart := 0x101
 	len2Start := 0x105
@@ -501,6 +574,7 @@ func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, e
 		produced++
 		d.pos++
 		if d.pos >= d.dictSize {
+			flushOut()
 			d.pos = 0
 		}
 	}
@@ -517,6 +591,7 @@ func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, e
 			produced++
 			d.pos++
 			if d.pos >= d.dictSize {
+				flushOut()
 				d.pos = 0
 			}
 		}
@@ -692,5 +767,6 @@ func (d *sqxDecoder) decode(packed []byte, origSize int, flags uint16, filter, e
 	if produced < origSize {
 		return nil, fmt.Errorf("LZ truncated output (%d < %d)", produced, origSize)
 	}
+	flushOut()
 	return out, nil
 }

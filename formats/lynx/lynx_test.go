@@ -101,3 +101,23 @@ func TestLynxMultiFile(t *testing.T) {
 		t.Fatalf("expected ConfidenceNone for bad sig, got %v", pr2)
 	}
 }
+
+func TestLynxSanitizesPathSeparatorsInPETSCII(t *testing.T) {
+	payload := []byte("C64 GAME DATA")
+	raw := buildTestLynx([]struct {
+		name string
+		typ  byte
+		data []byte
+	}{
+		{name: "B.U.T.E. +6 /TBT", typ: 'P', data: payload},
+	})
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	wantName := "B.U.T.E. +6 _TBT"
+	if !bytes.Equal(sink.Files[wantName], payload) {
+		t.Fatalf("expected sanitized entry %q, got keys %v", wantName, sink.Files)
+	}
+}

@@ -158,3 +158,44 @@ func TestDWCLZWRoundTripWithSpecialCode(t *testing.T) {
 		t.Fatalf("DWC mismatch: got len %d, want len %d", out.Len(), len(plain))
 	}
 }
+
+func TestDWCRawFallbackBlockAndReset(t *testing.T) {
+	// Emit 256 literal 9-bit codes (bp reaches 511 -> (bp+1)&0x1FF == 0),
+	// then flag=1 -> align to 16-bit word -> raw block -> continue=0 -> reset dict -> 9-bit tail.
+	var bw bitWriter
+	var want []byte
+	for i := 0; i < 256; i++ {
+		b := byte((i*17 + 5) & 0xFF)
+		bw.writeBits(uint32(b), 9)
+		want = append(want, b)
+	}
+	// Special flag bit = 1 (raw uncompressed block follows)
+	bw.writeBits(1, 1)
+	// Pad to 16-bit word boundary (matching DWC.EXE @ 0x5b7f)
+	for (bw.out.Len()*8+int(bw.nbits))%16 != 0 {
+		bw.writeBits(0, 1)
+	}
+	rawBlock := []byte("DWC RAW UNCOMPRESSED FALLBACK BLOCK!")
+	bw.writeBits(uint32(len(rawBlock)), 16)
+	for _, b := range rawBlock {
+		bw.writeBits(uint32(b), 8)
+	}
+	want = append(want, rawBlock...)
+
+	// Continue flag = 0 (end of raw blocks -> reset dictionary to 9-bit LZW)
+	bw.writeBits(0, 1)
+	tail := []byte("AFTER_RESET")
+	for _, b := range tail {
+		bw.writeBits(uint32(b), 9)
+	}
+	want = append(want, tail...)
+
+	comp := bw.flush()
+	var out bytes.Buffer
+	if err := Decode(bytes.NewReader(comp), &out, DWCConfig(int64(len(want)))); err != nil {
+		t.Fatalf("DWC raw fallback decode error: %v", err)
+	}
+	if !bytes.Equal(out.Bytes(), want) {
+		t.Fatalf("DWC raw fallback mismatch: got %q, want %q", out.Bytes(), want)
+	}
+}

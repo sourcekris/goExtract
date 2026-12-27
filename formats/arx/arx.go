@@ -67,14 +67,20 @@ func parseMembers(r io.ReaderAt, size int64) ([]arxMember, error) {
 		if _, err := r.ReadAt(lead[:], off); err != nil {
 			return nil, err
 		}
-		// ARX always writes 0x00 in the header checksum byte.
-		if lead[1] != 0x00 {
-			return nil, fmt.Errorf("arx: unexpected non-zero header checksum 0x%02x", lead[1])
-		}
 
 		hdr := make([]byte, hdrSize)
 		if _, err := r.ReadAt(hdr, off+2); err != nil {
 			return nil, err
+		}
+		// ARX writes either 0x00 or the standard LHA 8-bit header sum in lead[1].
+		if lead[1] != 0x00 {
+			var sum byte
+			for _, b := range hdr {
+				sum += b
+			}
+			if sum != lead[1] {
+				return nil, fmt.Errorf("arx: header checksum mismatch (got 0x%02x, want 0x%02x)", sum, lead[1])
+			}
 		}
 
 		// ARX header layout (hdr starts at off+2):

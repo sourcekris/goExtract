@@ -234,3 +234,44 @@ func TestParseLHAMembersLevel0NoCRCAndStoredMismatch(t *testing.T) {
 		t.Fatalf("expected ExtractMember to reject stored size mismatch")
 	}
 }
+
+func TestParseLHAMembersOS2EADirectoryAttribute(t *testing.T) {
+	// OS/2 LHA archives can store directory extended attributes with method "-lh5-"
+	// and DOS directory attribute bit 0x10 set in hdr[17] (e.g. fragglet/lhasa easubdir.lzh).
+	eaPayload := []byte{0x01, 0x02, 0x03, 0x04}
+	name := "subdir"
+	hdr := make([]byte, 22+len(name))
+	copy(hdr[0:5], "-lh5-")
+	binary.LittleEndian.PutUint32(hdr[5:9], uint32(len(eaPayload)))
+	binary.LittleEndian.PutUint32(hdr[9:13], uint32(len(eaPayload)))
+	hdr[17] = 0x10 // DOS directory attribute
+	hdr[18] = 0    // level 0
+	hdr[19] = byte(len(name))
+	copy(hdr[20:20+len(name)], name)
+	var sum byte
+	for _, b := range hdr {
+		sum += b
+	}
+	var arc bytes.Buffer
+	arc.WriteByte(byte(len(hdr)))
+	arc.WriteByte(sum)
+	arc.Write(hdr)
+	arc.Write(eaPayload)
+	arc.WriteByte(0)
+
+	raw := arc.Bytes()
+	members, err := ParseLHAMembers(bytes.NewReader(raw), int64(len(raw)), func(m string) bool { return m == "-lh5-" })
+	if err != nil {
+		t.Fatalf("ParseLHAMembers failed: %v", err)
+	}
+	if len(members) != 1 || !members[0].IsDir || members[0].Name != "subdir" {
+		t.Fatalf("expected IsDir=true for DOS dir attribute 0x10, got %+v", members)
+	}
+	sink := &memSink{}
+	if err := ExtractMember(bytes.NewReader(raw), members[0], sink); err != nil {
+		t.Fatalf("ExtractMember(OS/2 EA dir) error: %v", err)
+	}
+	if len(sink.entries) != 1 || !sink.entries[0].IsDir {
+		t.Fatalf("expected directory entry written to sink, got %+v", sink.entries)
+	}
+}

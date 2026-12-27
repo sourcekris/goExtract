@@ -39,3 +39,18 @@ One line`
 		t.Fatalf("single.txt = %q", sink.Files["single.txt"])
 	}
 }
+
+func TestHRXPreservesFinalTrailingNewline(t *testing.T) {
+	src := "<===> a.txt\nhello\n\n<===> b.txt\nfinal line with newline\n"
+	f := &Format{}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader([]byte(src)), int64(len(src)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	if string(sink.Files["a.txt"]) != "hello\n" {
+		t.Fatalf("a.txt = %q, want %q", sink.Files["a.txt"], "hello\n")
+	}
+	if string(sink.Files["b.txt"]) != "final line with newline\n" {
+		t.Fatalf("b.txt = %q, want %q", sink.Files["b.txt"], "final line with newline\n")
+	}
+}

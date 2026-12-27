@@ -220,7 +220,7 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 				return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
 			}
 
-			isDir := method == "-lhd-"
+			isDir := method == "-lhd-" || (hdr[17]&0x10) != 0
 			members = append(members, Member{
 				Method:      method,
 				Name:        name,

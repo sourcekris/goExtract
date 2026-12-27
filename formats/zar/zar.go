@@ -76,7 +76,13 @@ func parseDirectory(r io.ReaderAt, size int64) ([]zarEntry, error) {
 		if _, err := r.ReadAt(sizeBuf[:], cursor-4); err != nil {
 			return nil, fmt.Errorf("zar: read entry size: %w", err)
 		}
-		cSize := int64(binary.LittleEndian.Uint32(sizeBuf[:]))
+		rawSize := int32(binary.LittleEndian.Uint32(sizeBuf[:]))
+		cSize := int64(rawSize)
+		if cSize < 0 {
+			// Zip-Archiv (ZIP.EXE v2.6) negates the 32-bit compressed size for
+			// binary / 4 KiB DCL dictionary members.
+			cSize = -cSize
+		}
 		cursor -= 4
 		accounted += 4
 

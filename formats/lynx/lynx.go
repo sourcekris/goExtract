@@ -62,6 +62,9 @@ func cleanPETSCII(raw []byte) string {
 	out := make([]byte, 0, len(raw))
 	for _, b := range raw {
 		switch {
+		case b == '/' || b == '\\' || b == ':' || b == '*' || b == '?' || b == '"' || b == '<' || b == '>' || b == '|':
+			// C64 Lynx is a flat filesystem; sanitize path-separator/host-illegal chars.
+			out = append(out, '_')
 		case b >= 0x20 && b <= 0x7E:
 			out = append(out, b)
 		case b >= 0xC1 && b <= 0xDA:

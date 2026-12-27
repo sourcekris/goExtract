@@ -3,6 +3,7 @@ package sqx
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"strings"
 	"testing"
@@ -138,5 +139,27 @@ func TestSQXEncryptedRejectionAndCorruption(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestSQXReImageFilter(t *testing.T) {
+	// Construct a 512-byte buffer containing an x86 0xE8 CALL with relative disp,
+	// apply SQX forward Image transform, then verify sqxFilter.reImage reverses it exactly.
+	orig := bytes.Repeat([]byte{0x90}, 512)
+	callPos := 64
+	relDisp := int32(120) // target = callPos + relDisp = 184 < imageSize
+	orig[callPos] = sqxIA32Tag
+	binary.LittleEndian.PutUint32(orig[callPos+1:callPos+5], uint32(relDisp))
+
+	// Forward transform (absolute target = pos + relDisp).
+	encoded := append([]byte(nil), orig...)
+	binary.LittleEndian.PutUint32(encoded[callPos+1:callPos+5], uint32(int32(callPos)+relDisp))
+
+	flt := sqxFilter{ia32: true, imageSize: int32(len(orig))}
+	flt.reImage(encoded[:256])
+	flt.reImage(encoded[256:])
+
+	if !bytes.Equal(encoded, orig) {
+		t.Fatalf("reImage failed to reverse x86 E8 CALL transform")
 	}
 }

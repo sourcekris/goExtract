@@ -2,16 +2,19 @@ package lzw
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
 const (
-	tabSize = 4096
-	noPred  = 0xFFFF
+	tabSize       = 4096
+	noPred        = 0xFFFF
+	crcBlockBytes = 1024
 )
 
 func init() {
@@ -75,6 +78,9 @@ type Reader struct {
 
 	hasNibble bool
 	nibble    byte
+
+	blkCount int
+	blkCRC   uint16
 
 	started bool
 	done    bool
@@ -150,14 +156,45 @@ func (d *Reader) updTab(pred uint16, foll byte) error {
 	return nil
 }
 
+// readStreamByte reads the next compressed byte from LZWCOM's framed stream.
+// COMMLZW.C writes a 2-byte little-endian CRC-16/ARC checksum after every
+// 1,024 compressed bytes via putch/getch.
+func (d *Reader) readStreamByte() (byte, error) {
+	b, err := d.br.ReadByte()
+	if err != nil {
+		return 0, err
+	}
+	d.blkCRC = crc16.UpdateARC(d.blkCRC, []byte{b})
+	d.blkCount++
+	if d.blkCount == crcBlockBytes {
+		d.blkCount = 0
+		var crcBuf [2]byte
+		n, rerr := io.ReadFull(d.br, crcBuf[:])
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) && n == 0 {
+				// Final nibble flushed by flushout() landed on an exact 1024-byte boundary without a trailing CRC.
+				d.blkCRC = 0
+				return b, nil
+			}
+			return 0, rerr
+		}
+		want := binary.LittleEndian.Uint16(crcBuf[:])
+		if d.blkCRC != want {
+			return 0, fmt.Errorf("lzw: block CRC-16 mismatch (got 0x%04x, want 0x%04x)", d.blkCRC, want)
+		}
+		d.blkCRC = 0
+	}
+	return b, nil
+}
+
 // readCode reads big-endian 12-bit codes (2 codes per 3 bytes).
 func (d *Reader) readCode() (uint16, error) {
 	if !d.hasNibble {
-		b0, err := d.br.ReadByte()
+		b0, err := d.readStreamByte()
 		if err != nil {
 			return 0, err
 		}
-		b1, err := d.br.ReadByte()
+		b1, err := d.readStreamByte()
 		if err != nil {
 			if errors.Is(err, io.EOF) {
 				return 0, io.EOF
@@ -170,7 +207,7 @@ func (d *Reader) readCode() (uint16, error) {
 		return code, nil
 	}
 
-	b2, err := d.br.ReadByte()
+	b2, err := d.readStreamByte()
 	if err != nil {
 		return 0, err
 	}

@@ -58,7 +58,7 @@ func DWCConfig(expectedLen int64) Config {
 	return Config{
 		LSB:            false,
 		MinBits:        9,
-		MaxBits:        14,
+		MaxBits:        15,
 		ClearCode:      -1,
 		StopCode:       -1,
 		FirstDynCode:   256,
@@ -76,6 +76,9 @@ type entry struct {
 
 // Decode decompresses an LZW stream from r into w according to cfg.
 func Decode(r io.Reader, w io.Writer, cfg Config) error {
+	if cfg.DWCSpecialMode {
+		return decodeDWC(r, w, cfg.ExpectedLen)
+	}
 	if cfg.MinBits == 0 {
 		cfg.MinBits = 9
 	}
@@ -280,8 +283,286 @@ func Decode(r io.Reader, w io.Writer, cfg Config) error {
 		}
 
 		codeCounter++
-		if cfg.DWCSpecialMode && (codeCounter%512) == 256 {
-			specialPending = true
+	}
+}
+
+// dwcBitReader mirrors DWC.EXE's 16-bit big-endian word-buffered MSB bitstream
+// (disassembled from DWC.EXE @ 0x5246 and 0x5a39..0x5cd1).
+type dwcBitReader struct {
+	data []byte
+	off  int
+	word uint16
+	used int // bits already consumed from word (0..16); 16 means load next word
+}
+
+func (b *dwcBitReader) readBits(n int) (int, error) {
+	if n == 0 {
+		return 0, nil
+	}
+	avail := 16 - b.used
+	if n <= avail {
+		b.used += n
+		return int((b.word >> uint(16-b.used)) & uint16((1<<uint(n))-1)), nil
+	}
+	var hi uint16
+	if avail > 0 {
+		hi = (b.word & uint16((1<<uint(avail))-1)) << uint(n-avail)
+	}
+	rem := n - avail
+	if b.off >= len(b.data) {
+		return 0, io.EOF
+	}
+	b0 := uint16(b.data[b.off])
+	var b1 uint16
+	if b.off+1 < len(b.data) {
+		b1 = uint16(b.data[b.off+1])
+		b.off += 2
+	} else {
+		// Odd trailing byte: only valid if rem <= 8.
+		b.off++
+		if rem > 8 {
+			return 0, io.EOF
 		}
 	}
+	b.word = (b0 << 8) | b1
+	b.used = rem
+	return int(hi | (b.word >> uint(16-rem))), nil
+}
+
+func (b *dwcBitReader) align16() {
+	if b.used < 16 {
+		b.used = 16
+	}
+}
+
+func (b *dwcBitReader) readByte() (byte, error) {
+	if b.off >= len(b.data) {
+		return 0, io.EOF
+	}
+	v := b.data[b.off]
+	b.off++
+	return v, nil
+}
+
+// decodeDWC implements Dean W. Cooper's DWC method 1 LZW+raw-fallback decoder:
+// 9..15-bit MSB-first codes (max dictionary 0x5800 = 22,528), triggering a
+// control flag whenever ((nextCode + 1) & 0x1FF) == 0:
+//   - bit 1: one or more 16-bit-word-aligned raw uncompressed blocks (2-byte BE
+//     length + raw bytes, followed by 1-bit continue flag), then dictionary reset
+//   - bit 0 + 2 bits != 0 (or nextCode > 0x57FE): dictionary reset to 9 bits
+//   - bit 0 + 2 bits == 0: continue, bumping code width up to 15 bits as needed
+func decodeDWC(r io.Reader, w io.Writer, expectedLen int64) error {
+	if expectedLen == 0 {
+		return nil
+	}
+	src, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
+	if len(src) == 0 {
+		return nil
+	}
+
+	const dwcMaxTab = 0x5800 // 22,528 entries (DWC.EXE @ 0x5c2c)
+	parent := make([]uint16, dwcMaxTab)
+	val := make([]byte, dwcMaxTab)
+	for i := 0; i < 256; i++ {
+		val[i] = byte(i)
+	}
+	stack := make([]byte, dwcMaxTab)
+
+	br := &dwcBitReader{data: src, used: 16}
+	var out []byte
+	if expectedLen > 0 && expectedLen <= 16<<20 {
+		out = make([]byte, 0, expectedLen)
+	}
+
+	var nextCode, currBits, oldCode int
+	var lastFirst byte
+
+	resetDict := func() (bool, error) {
+		c, err := br.readBits(9)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return false, nil
+			}
+			return false, err
+		}
+		if c >= 256 {
+			return false, fmt.Errorf("lzwstd: invalid DWC initial code %d", c)
+		}
+		out = append(out, byte(c))
+		nextCode = 256
+		currBits = 9
+		oldCode = c
+		lastFirst = byte(c)
+		return true, nil
+	}
+
+	ok, err := resetDict()
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+
+	for expectedLen < 0 || int64(len(out)) < expectedLen {
+		code, err := br.readBits(currBits)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return err
+		}
+
+		if code < 256 {
+			out = append(out, byte(code))
+			lastFirst = byte(code)
+			parent[nextCode] = uint16(oldCode)
+			val[nextCode] = byte(code)
+			oldCode = code
+			nextCode++
+		} else if code < nextCode {
+			sp := 0
+			c := code
+			for c >= 256 {
+				if sp >= dwcMaxTab {
+					return errors.New("lzwstd: DWC decode stack overflow")
+				}
+				stack[sp] = val[c]
+				sp++
+				c = int(parent[c])
+			}
+			lastFirst = byte(c)
+			out = append(out, byte(c))
+			for i := sp - 1; i >= 0; i-- {
+				out = append(out, stack[i])
+			}
+			parent[nextCode] = uint16(oldCode)
+			val[nextCode] = byte(c)
+			oldCode = code
+			nextCode++
+		} else if code == nextCode {
+			parent[nextCode] = uint16(oldCode)
+			val[nextCode] = lastFirst
+			sp := 0
+			c := code
+			for c >= 256 {
+				if sp >= dwcMaxTab {
+					return errors.New("lzwstd: DWC decode stack overflow")
+				}
+				stack[sp] = val[c]
+				sp++
+				c = int(parent[c])
+			}
+			lastFirst = byte(c)
+			out = append(out, byte(c))
+			for i := sp - 1; i >= 0; i-- {
+				out = append(out, stack[i])
+			}
+			oldCode = code
+			nextCode++
+		} else {
+			return fmt.Errorf("lzwstd: bad DWC code %d (next=%d)", code, nextCode)
+		}
+
+		if expectedLen >= 0 && int64(len(out)) >= expectedLen {
+			break
+		}
+
+		if ((nextCode + 1) & 0x1FF) == 0 {
+			flag, err := br.readBits(1)
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				return err
+			}
+			if flag == 1 {
+				for {
+					br.align16()
+					hi, err := br.readByte()
+					if err != nil {
+						return fmt.Errorf("lzwstd: truncated DWC raw block length: %w", err)
+					}
+					lo, err := br.readByte()
+					if err != nil {
+						return fmt.Errorf("lzwstd: truncated DWC raw block length: %w", err)
+					}
+					rawLen := (int(hi) << 8) | int(lo)
+					if br.off+rawLen > len(br.data) {
+						return fmt.Errorf("lzwstd: truncated DWC raw block (%d bytes)", rawLen)
+					}
+					out = append(out, br.data[br.off:br.off+rawLen]...)
+					br.off += rawLen
+					if expectedLen >= 0 && int64(len(out)) >= expectedLen {
+						break
+					}
+					more, err := br.readBits(1)
+					if err != nil {
+						if errors.Is(err, io.EOF) {
+							break
+						}
+						return err
+					}
+					if more == 0 {
+						break
+					}
+				}
+				if expectedLen >= 0 && int64(len(out)) >= expectedLen {
+					break
+				}
+				ok, err := resetDict()
+				if err != nil {
+					return err
+				}
+				if !ok {
+					break
+				}
+			} else {
+				sub, err := br.readBits(2)
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						break
+					}
+					return err
+				}
+				if sub != 0 || nextCode > 0x57FE {
+					ok, err := resetDict()
+					if err != nil {
+						return err
+					}
+					if !ok {
+						break
+					}
+				} else {
+					switch {
+					case nextCode > 0x3FFE:
+						currBits = 15
+					case nextCode > 0x1FFE:
+						currBits = 14
+					case nextCode > 0x0FFE:
+						currBits = 13
+					case nextCode > 0x07FE:
+						currBits = 12
+					case nextCode > 0x03FE:
+						currBits = 11
+					case nextCode > 0x01FE:
+						currBits = 10
+					}
+				}
+			}
+		}
+	}
+
+	if expectedLen >= 0 && int64(len(out)) > expectedLen {
+		out = out[:expectedLen]
+	}
+	if len(out) > 0 {
+		if _, err := w.Write(out); err != nil {
+			return err
+		}
+	}
+	return nil
 }

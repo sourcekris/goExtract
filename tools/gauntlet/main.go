@@ -1,0 +1,130 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+
+	_ "github.com/sourcekris/goExtract/formats/all"
+	"github.com/sourcekris/goExtract/pkg/format"
+)
+
+const (
+	defaultCorpusDir     = "corpus"
+	defaultUniextractDir = `C:\Users\sewid\.gemini\antigravity\brain\cc793dc1-56fd-4325-9ab0-e52f9b94890c\scratch\uniextract-main`
+	defaultDOSBoxPath    = `C:\Program Files (x86)\DOSBox-0.74-3\DOSBox.exe`
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(1)
+	}
+	cmd := os.Args[1]
+	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+	corpusDir := fs.String("corpus", defaultCorpusDir, "Path to corpus directory")
+	uniDir := fs.String("uniextract", defaultUniextractDir, "Path to uniextract-main directory (defs + toolsdist)")
+	dosboxPath := fs.String("dosbox", defaultDOSBoxPath, "Path to DOSBox.exe")
+	binPath := fs.String("bin", "", "Path to goextract binary (built automatically if empty)")
+	workers := fs.Int("workers", 8, "Parallel worker count")
+	timeoutSec := fs.Int("timeout", 15, "Per-archive command timeout in seconds")
+	filterFmt := fs.String("format", "", "Filter gauntlet run to a single format ID")
+	filterSrc := fs.String("source", "", "Filter gauntlet run to a source prefix")
+	_ = fs.Parse(os.Args[2:])
+
+	absCorpus, err := filepath.Abs(*corpusDir)
+	if err != nil {
+		fatal(err)
+	}
+
+	switch cmd {
+	case "harvest":
+		if err := runHarvest(absCorpus, *uniDir); err != nil {
+			fatal(err)
+		}
+	case "negatives":
+		if err := runNegatives(absCorpus); err != nil {
+			fatal(err)
+		}
+	case "gen-native":
+		if err := runGenNative(absCorpus); err != nil {
+			fatal(err)
+		}
+	case "gen-win32":
+		if err := runGenWin32(absCorpus, *uniDir); err != nil {
+			fatal(err)
+		}
+	case "gen-dosbox":
+		if err := runGenDOSBox(absCorpus, *uniDir, *dosboxPath); err != nil {
+			fatal(err)
+		}
+	case "gen-wsl":
+		if err := runGenWSL(absCorpus); err != nil {
+			fatal(err)
+		}
+	case "fetch-wild":
+		if err := runFetchWild(absCorpus, *workers); err != nil {
+			fatal(err)
+		}
+	case "run":
+		if err := runGauntlet(absCorpus, *binPath, *workers, *timeoutSec, *filterFmt, *filterSrc); err != nil {
+			fatal(err)
+		}
+	case "stats":
+		if err := printStats(absCorpus); err != nil {
+			fatal(err)
+		}
+	default:
+		usage()
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Println("Usage: go run ./tools/gauntlet <command> [flags]")
+	fmt.Println("Commands: harvest, negatives, gen-native, gen-win32, gen-dosbox, gen-wsl, fetch-wild, run, stats")
+}
+
+func fatal(err error) {
+	fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	os.Exit(1)
+}
+
+func printStats(corpusDir string) error {
+	cs, err := OpenCorpusStore(corpusDir)
+	if err != nil {
+		return err
+	}
+	bySrc := make(map[string]int)
+	byFmt := make(map[string]int)
+	for _, e := range cs.Entries() {
+		bySrc[e.Source]++
+		if e.ExpectedKind == "native" {
+			byFmt[e.ExpectedFormat]++
+		}
+	}
+	fmt.Printf("Total corpus entries: %d\n\nBy source:\n", len(cs.Entries()))
+	var srcs []string
+	for s := range bySrc {
+		srcs = append(srcs, s)
+	}
+	sort.Strings(srcs)
+	for _, s := range srcs {
+		fmt.Printf("  %-22s %d\n", s, bySrc[s])
+	}
+	var covered, missing []string
+	for _, f := range format.All() {
+		if byFmt[f.ID()] > 0 {
+			covered = append(covered, f.ID())
+		} else {
+			missing = append(missing, f.ID())
+		}
+	}
+	fmt.Printf("\nNative format coverage: %d / %d\n", len(covered), len(format.All()))
+	if len(missing) > 0 {
+		fmt.Printf("Missing formats (%d): %v\n", len(missing), missing)
+	}
+	return nil
+}

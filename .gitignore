@@ -6,6 +6,7 @@
 *.out
 coverage.txt
 dist/
+corpus/
 *.zip
 *.tar.gz
 checksums.txt

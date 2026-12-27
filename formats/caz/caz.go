@@ -54,6 +54,7 @@ func (f *Format) Headerless() bool     { return false }
 type cazChunk struct {
 	off  int64
 	size int64
+	raw  bool
 }
 
 type cazMember struct {
@@ -219,7 +220,7 @@ func readXPChunks(r io.ReaderAt, size int64, cursor *int64, firstSize int64) ([]
 			break
 		}
 		vals, ok := parseUintFields(rec[:nul], 2)
-		if !ok || vals[1] > 1 {
+		if !ok || vals[1] > 3 {
 			break
 		}
 		// Remaining bytes after NUL in the 10-byte chunk record must be 0.
@@ -233,9 +234,9 @@ func readXPChunks(r io.ReaderAt, size int64, cursor *int64, firstSize int64) ([]
 			return nil, errors.New("caz: chunk exceeds archive bounds")
 		}
 		chSize := int64(vals[0])
-		chunks = append(chunks, cazChunk{off: pos, size: chSize})
+		chunks = append(chunks, cazChunk{off: pos, size: chSize, raw: (vals[1] & 2) != 0})
 		pos += chSize
-		if vals[1] == 0 {
+		if (vals[1] & 1) == 0 {
 			break
 		}
 	}
@@ -482,6 +483,16 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 			var buf bytes.Buffer
 			buf.Grow(int(m.origSize))
 			for _, ch := range m.chunks {
+				if ch.raw {
+					rawBuf := make([]byte, ch.size)
+					if ch.size > 0 {
+						if _, err := r.ReadAt(rawBuf, ch.off); err != nil {
+							return fmt.Errorf("caz: read raw chunk %s: %w", m.name, err)
+						}
+						buf.Write(rawBuf)
+					}
+					continue
+				}
 				if err := decodeUnixCompressChunk(r, ch, &buf); err != nil {
 					return fmt.Errorf("caz: decode %s: %w", m.name, err)
 				}

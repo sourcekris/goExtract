@@ -2,9 +2,12 @@ package lzw
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 )
 
 // encodeTestLZWCOM mirrors lzwcom.c + commlzw.c (v1) to test multi-code and KwKwK decoding.
@@ -99,5 +102,49 @@ func TestLZWCOMRoundTripAndKwKwK(t *testing.T) {
 		if string(got) != want {
 			t.Fatalf("decode mismatch: got len=%d, want len=%d", len(got), len(want))
 		}
+	}
+}
+
+func TestLZWCOM1024ByteCRCBlockFraming(t *testing.T) {
+	// Generate incompressible-ish data whose LZWCOM stream exceeds 2,500 bytes (> 2 CRC blocks).
+	plain := make([]byte, 2400)
+	var x uint32 = 0x12345678
+	for i := range plain {
+		x = x*1664525 + 1013904223
+		plain[i] = byte(x >> 24)
+	}
+	rawComp := encodeTestLZWCOM(plain)
+	if len(rawComp) <= 2048 {
+		t.Fatalf("expected raw compressed stream > 2048 bytes, got %d", len(rawComp))
+	}
+
+	// Frame with COMMLZW.C 2-byte LE CRC-16/ARC after every 1,024 compressed bytes.
+	var framed bytes.Buffer
+	for pos := 0; pos < len(rawComp); {
+		end := pos + crcBlockBytes
+		if end > len(rawComp) {
+			end = len(rawComp)
+		}
+		chunk := rawComp[pos:end]
+		framed.Write(chunk)
+		if len(chunk) == crcBlockBytes {
+			_ = binary.Write(&framed, binary.LittleEndian, crc16.ChecksumARC(chunk))
+		}
+		pos = end
+	}
+
+	got, err := io.ReadAll(NewReader(bytes.NewReader(framed.Bytes())))
+	if err != nil {
+		t.Fatalf("framed decode error: %v", err)
+	}
+	if !bytes.Equal(got, plain) {
+		t.Fatalf("framed decode mismatch: got %d bytes, want %d bytes", len(got), len(plain))
+	}
+
+	// Corrupting the first block's CRC-16 must fail.
+	bad := append([]byte(nil), framed.Bytes()...)
+	bad[crcBlockBytes] ^= 0xFF
+	if _, err := io.ReadAll(NewReader(bytes.NewReader(bad))); err == nil {
+		t.Fatalf("expected CRC-16 mismatch error on corrupted block")
 	}
 }

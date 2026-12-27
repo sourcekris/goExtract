@@ -145,3 +145,61 @@ func TestCAZCorruptionAndTruncation(t *testing.T) {
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
 	}
 }
+
+func TestCAZIPXPRawChunkFlags(t *testing.T) {
+	f := &Format{}
+	// Start from cazAAAB64 (a real 1-chunk compressed CAZIPXP archive) and append
+	// two fixed 10-byte CAZIPXP raw-chunk records: flag=3 (raw, more follows) and flag=2 (raw, last).
+	base := testutil.DecodeGzipBase64(t, cazAAAB64)
+	sinkBase := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(base), int64(len(base)), sinkBase, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(base) error: %v", err)
+	}
+	basePlain := sinkBase.Files["AAA.TXT"]
+
+	part1 := []byte("CAZIPXP raw chunk #1 (flag=3) ")
+	part2 := []byte("and final raw chunk #2 (flag=2)!")
+	want := append(append(append([]byte(nil), basePlain...), part1...), part2...)
+
+	makeChunkRec := func(n, flag int) []byte {
+		var rec [cazXPChunkRecSz]byte
+		copy(rec[:], formatInt(n)+" "+formatInt(flag))
+		return rec[:]
+	}
+
+	var arc bytes.Buffer
+	// Update the member's ASCII origSize field in the header from len(basePlain) to len(want).
+	hdrPatched := bytes.Replace(base, []byte(" "+formatInt(len(basePlain))+" "), []byte(" "+formatInt(len(want))+" "), 1)
+	arc.Write(hdrPatched)
+	arc.Write(makeChunkRec(len(part1), 3))
+	arc.Write(part1)
+	arc.Write(makeChunkRec(len(part2), 2))
+	arc.Write(part2)
+
+	raw := arc.Bytes()
+	r := bytes.NewReader(raw)
+	if pr := f.Probe(r, int64(len(raw))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(raw chunks) = %+v, want ConfidenceExact", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(raw chunks) error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["AAA.TXT"], want) {
+		t.Fatalf("raw chunks mismatch: got len=%d, want len=%d", len(sink.Files["AAA.TXT"]), len(want))
+	}
+}
+
+func formatInt(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
