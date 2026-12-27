@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"path"
 	"strings"
 	"time"
 
@@ -158,7 +157,7 @@ func parseDirectory(r io.ReaderAt, size int64) ([]cptFile, error) {
 			}
 			fullPath := name
 			if parent != "" {
-				fullPath = path.Join(parent, name)
+				fullPath = parent + "/" + name
 			}
 
 			if nameByte&0x80 != 0 {

@@ -256,9 +256,13 @@ func decodePayload(r io.ReaderAt, size int64, hdr *squeezeHeader) ([]byte, time.
 		endOff = hdr.bitsOff + int64(byteIdx)
 	}
 
-	raw, err := io.ReadAll(rle90.NewReader(&huffOut))
+	const maxSqueezeBytes int64 = 256 << 20
+	raw, err := io.ReadAll(io.LimitReader(rle90.NewReader(&huffOut), maxSqueezeBytes+1))
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("squeeze: rle90 decode: %w", err)
+	}
+	if int64(len(raw)) > maxSqueezeBytes {
+		return nil, time.Time{}, fmt.Errorf("squeeze: decoded payload exceeds safety limit (%d bytes)", maxSqueezeBytes)
 	}
 
 	if got := crc16.Sum16(raw); got != hdr.checksum {

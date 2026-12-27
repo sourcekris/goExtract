@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -131,7 +130,7 @@ func parseRARC(r io.ReaderAt, size int64) ([]rarcEntry, error) {
 			}
 			fullPath := name
 			if prefix != "" {
-				fullPath = path.Join(prefix, name)
+				fullPath = prefix + "/" + name
 			}
 
 			isDir := fileID == 0xFFFF || (attr&0x02) != 0

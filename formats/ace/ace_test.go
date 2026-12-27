@@ -3,9 +3,11 @@ package ace
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"math/bits"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/extract"
 	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -198,8 +200,10 @@ func TestAceCRCAndSanitize(t *testing.T) {
 	if got := aceCRC16([]byte("123456789")); got != 50905 {
 		t.Fatalf("aceCRC16 = %d, want 50905", got)
 	}
-	if got := sanitizeAceName([]byte(`c:\c:\CVE-2018-20250\..\..\p.lnk`)); got != "CVE-2018-20250/p.lnk" {
-		t.Fatalf("sanitizeAceName = %q", got)
+	// CVE-2018-20250 crafted ACE path must preserve traversal tokens so SafeSink rejects it.
+	rawName := sanitizeAceName([]byte(`c:\c:\CVE-2018-20250\..\..\p.lnk`))
+	if _, err := extract.SanitizePath(t.TempDir(), rawName, false); !errors.Is(err, extract.ErrPathTraversal) {
+		t.Fatalf("expected SafeSink to reject crafted ACE path %q with ErrPathTraversal, got %v", rawName, err)
 	}
 }
 

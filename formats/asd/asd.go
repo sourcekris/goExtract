@@ -274,6 +274,10 @@ func (d *solidDispatcher) writeByte(b byte) error {
 		return nil
 	}
 
+	const maxASDFileBytes uint32 = 256 << 20
+	if d.hdr.files[d.fileIdx].size > maxASDFileBytes {
+		return fmt.Errorf("asd: member %q exceeds safety limit (%d bytes)", d.hdr.files[d.fileIdx].name, maxASDFileBytes)
+	}
 	if d.tmpFile == nil && d.memBuf.Len() >= memSpillThreshold {
 		tf, err := os.CreateTemp("", "goextract-asd-*")
 		if err != nil {

@@ -19,16 +19,19 @@ func DeriveSingleFileName(originalName string, knownExts []string) string {
 		for _, k := range knownExts {
 			if strings.ToLower(strings.TrimPrefix(k, ".")) == lowerExt {
 				stem := strings.TrimSuffix(base, ext)
-				if stem != "" {
+				if strings.TrimRight(stem, " .") != "" && stem != "." && stem != ".." {
 					return stem
 				}
 			}
 		}
-		// Strip any arbitrary single extension if present and leaves a stem.
+		// Strip any arbitrary single extension if present and leaves a safe stem.
 		stem := strings.TrimSuffix(base, ext)
-		if stem != "" {
+		if strings.TrimRight(stem, " .") != "" && stem != "." && stem != ".." {
 			return stem
 		}
+	}
+	if strings.TrimRight(base, " .") == "" || base == "." || base == ".." {
+		return "output"
 	}
 	return base + ".out"
 }

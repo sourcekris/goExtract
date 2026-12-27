@@ -16,7 +16,7 @@ import (
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-var version = "0.4.5"
+var version = "0.4.7"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -235,7 +235,7 @@ func cmdList(args []string, stdout, stderr io.Writer) int {
 			if e.HasCRC {
 				crcStr = fmt.Sprintf("%08X", e.CRC)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", sizeStr, packedStr, e.Method, crcStr, e.Name)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", sizeStr, packedStr, e.Method, crcStr, extract.SafeDisplayName(e.Name))
 		}
 		_ = tw.Flush()
 		if dirCount > 0 {

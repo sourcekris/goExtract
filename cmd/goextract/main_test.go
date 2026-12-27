@@ -219,3 +219,37 @@ func TestCLIBatchExtract(t *testing.T) {
 		t.Fatalf("expected no empty subfolder for skipped non-archive notes.txt, stat err=%v", err)
 	}
 }
+
+func TestCLIBatchCreateSubfoldersDotDotStemContainment(t *testing.T) {
+	parent := t.TempDir()
+	srcDir := filepath.Join(parent, "src")
+	destDir := filepath.Join(parent, "dest")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(destDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write a valid ZAR archive named "...zar": stripping ".zar" leaves "..".
+	zarBytes := testutil.DecodeGzipBase64(t, "H4sIAC2l2WEC/2NkU1B6xvKHudGAg4GBgZmBjSEgRA0A1UgQ4hUAAAA=")
+	if err := os.WriteFile(filepath.Join(srcDir, "...zar"), zarBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"extract", "-a", "-c", "-d", destDir, srcDir}, &out, &errOut)
+	if code != 0 {
+		t.Fatalf("batch -a -c failed (code=%d): %s", code, errOut.String())
+	}
+
+	// Parent of destDir must NOT contain the extracted file "0".
+	if _, err := os.Stat(filepath.Join(parent, "0")); !os.IsNotExist(err) {
+		t.Fatalf("path traversal escape: file '0' was extracted to parent directory %s", parent)
+	}
+	// Extracted file must live inside destDir/...zar/0.
+	got, err := os.ReadFile(filepath.Join(destDir, "...zar", "0"))
+	if err != nil || string(got) != "ZAR" {
+		t.Fatalf("expected extracted file inside destDir/...zar/0, got (%q, %v)", string(got), err)
+	}
+}

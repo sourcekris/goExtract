@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path"
 	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
@@ -119,7 +118,7 @@ func parsePAQ(r io.ReaderAt, size int64) (uint16, []paqMember, error) {
 			} else {
 				dirStack = append(dirStack, rawName)
 				members = append(members, paqMember{
-					name:  path.Join(dirStack...),
+					name:  strings.Join(dirStack, "/"),
 					tag:   tag,
 					attr:  attr,
 					isDir: true,
@@ -144,7 +143,7 @@ func parsePAQ(r io.ReaderAt, size int64) (uint16, []paqMember, error) {
 			}
 			fullName := rawName
 			if len(dirStack) > 0 {
-				fullName = path.Join(append(append([]string{}, dirStack...), rawName)...)
+				fullName = strings.Join(dirStack, "/") + "/" + rawName
 			}
 			members = append(members, paqMember{
 				name:     fullName,

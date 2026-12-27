@@ -1,6 +1,8 @@
 package extract
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +14,22 @@ import (
 )
 
 // ErrPathTraversal is returned when an archive entry attempts to escape the destination directory
-// or uses unsafe filesystem constructs (NTFS ADS colons, symlink traversal, empty/dot-only names).
+// or uses unsafe filesystem constructs (NTFS ADS colons, symlink/junction traversal, control chars,
+// empty/dot-only names).
 var ErrPathTraversal = errors.New("unsafe archive entry path escapes destination directory")
+
+// ErrExtractionLimitExceeded is returned when an archive exceeds SafeSink's per-entry byte cap,
+// total archive byte budget, or maximum entry count.
+var ErrExtractionLimitExceeded = errors.New("archive extraction safety limit exceeded")
+
+const (
+	// DefaultMaxEntryBytes caps any single extracted entry written or tested by SafeSink (512 MiB).
+	DefaultMaxEntryBytes int64 = 512 << 20
+	// DefaultMaxTotalBytes caps cumulative extracted bytes across a single archive (4 GiB).
+	DefaultMaxTotalBytes int64 = 4 << 30
+	// DefaultMaxEntries caps total file/directory entries per archive.
+	DefaultMaxEntries int = 200000
+)
 
 // Result summarizes an extraction or test run.
 type Result struct {
@@ -23,17 +39,24 @@ type Result struct {
 }
 
 // SafeSink implements format.EntrySink with Zip-Slip path sanitization,
-// symlink traversal checks, atomic file writes, overwrite protection,
+// kernel-enforced os.Root confinement (eliminating symlink/junction TOCTOU),
+// decompression bomb limits, atomic file writes, overwrite protection,
 // optional flattening, and --test dry-run support.
 type SafeSink struct {
-	DestDir   string
-	Overwrite bool
-	TestOnly  bool
-	Flatten   bool
-	Verbose   bool
-	Quiet     bool
-	LogOut    io.Writer
-	Result    Result
+	DestDir       string
+	Overwrite     bool
+	TestOnly      bool
+	Flatten       bool
+	Verbose       bool
+	Quiet         bool
+	LogOut        io.Writer
+	Result        Result
+	MaxEntryBytes int64 // 0 => DefaultMaxEntryBytes, <0 => unlimited
+	MaxTotalBytes int64 // 0 => DefaultMaxTotalBytes, <0 => unlimited
+	MaxEntries    int   // 0 => DefaultMaxEntries, <0 => unlimited
+
+	root    *os.Root
+	entries int
 }
 
 // NewSafeSink creates a SafeSink configured from ExtractOptions.
@@ -60,6 +83,81 @@ func NewSafeSink(opts format.ExtractOptions, logOut io.Writer) (*SafeSink, error
 	}, nil
 }
 
+// Close releases the underlying os.Root directory handle, if opened.
+func (s *SafeSink) Close() error {
+	if s.root != nil {
+		err := s.root.Close()
+		s.root = nil
+		return err
+	}
+	return nil
+}
+
+func (s *SafeSink) ensureRoot() (*os.Root, error) {
+	if s.root != nil {
+		return s.root, nil
+	}
+	absDest, err := filepath.Abs(s.DestDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve destination path: %w", err)
+	}
+	if err := os.MkdirAll(absDest, 0o755); err != nil {
+		return nil, fmt.Errorf("create destination directory: %w", err)
+	}
+	root, err := os.OpenRoot(absDest)
+	if err != nil {
+		return nil, fmt.Errorf("open destination root: %w", err)
+	}
+	s.DestDir = absDest
+	s.root = root
+	return root, nil
+}
+
+func (s *SafeSink) effectiveMaxEntryBytes() int64 {
+	if s.MaxEntryBytes < 0 {
+		return 0
+	}
+	if s.MaxEntryBytes == 0 {
+		return DefaultMaxEntryBytes
+	}
+	return s.MaxEntryBytes
+}
+
+func (s *SafeSink) effectiveMaxTotalBytes() int64 {
+	if s.MaxTotalBytes < 0 {
+		return 0
+	}
+	if s.MaxTotalBytes == 0 {
+		return DefaultMaxTotalBytes
+	}
+	return s.MaxTotalBytes
+}
+
+func (s *SafeSink) effectiveMaxEntries() int {
+	if s.MaxEntries < 0 {
+		return 0
+	}
+	if s.MaxEntries == 0 {
+		return DefaultMaxEntries
+	}
+	return s.MaxEntries
+}
+
+// SafeDisplayName strips ASCII control characters (including ANSI escapes and CR/LF)
+// from untrusted archive names before printing them to a terminal or log stream.
+func SafeDisplayName(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r < 0x20 || r == 0x7F {
+			b.WriteByte('?')
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func isWindowsReservedName(seg string) bool {
 	stem := seg
 	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
@@ -67,7 +165,7 @@ func isWindowsReservedName(seg string) bool {
 	}
 	stem = strings.TrimRight(stem, " ")
 	switch strings.ToUpper(stem) {
-	case "CON", "PRN", "AUX", "NUL",
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
 		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
 		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
 		return true
@@ -76,13 +174,19 @@ func isWindowsReservedName(seg string) bool {
 	}
 }
 
-// SanitizePath validates and cleans an archive entry path relative to destDir.
-// It normalizes backslashes, strips Windows drive letters and leading slashes,
-// rejects ".." traversal, null bytes, NTFS ADS colons, and dot/space-only segments,
-// and prefixes "_" onto Windows reserved DOS device names.
-func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
-	if strings.ContainsRune(rawName, '\x00') {
-		return "", fmt.Errorf("%w: contains null byte", ErrPathTraversal)
+// SanitizeRelPath validates and cleans an archive entry path, returning a
+// safe relative path suitable for use with os.Root. It rejects NUL and ASCII
+// control characters, ".." traversal, NTFS ADS colons, and dot/space-only
+// segments, normalizes trailing dots/spaces (preventing Windows Win32 path
+// aliasing), and prefixes "_" onto Windows reserved DOS device names.
+func SanitizeRelPath(rawName string, flatten bool) (string, error) {
+	for _, r := range rawName {
+		if r == '\x00' {
+			return "", fmt.Errorf("%w: contains null byte", ErrPathTraversal)
+		}
+		if r < 0x20 || r == 0x7F {
+			return "", fmt.Errorf("%w: contains control character", ErrPathTraversal)
+		}
 	}
 
 	// Normalize DOS/Windows separators to forward slashes first.
@@ -104,13 +208,18 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 			continue
 		}
 		if p == ".." {
-			return "", fmt.Errorf("%w: %q", ErrPathTraversal, rawName)
+			return "", fmt.Errorf("%w: %q", ErrPathTraversal, SafeDisplayName(rawName))
 		}
 		if strings.ContainsRune(p, ':') {
-			return "", fmt.Errorf("%w: colon in path segment %q", ErrPathTraversal, rawName)
+			return "", fmt.Errorf("%w: colon in path segment %q", ErrPathTraversal, SafeDisplayName(rawName))
 		}
-		if strings.TrimRight(p, " .") == "" {
-			return "", fmt.Errorf("%w: invalid dot/space segment %q", ErrPathTraversal, rawName)
+		// Reject dot/space-only segments and strip trailing dots/spaces to prevent Windows Win32 aliasing.
+		p = strings.TrimRight(p, " .")
+		if p == "" {
+			return "", fmt.Errorf("%w: invalid dot/space segment %q", ErrPathTraversal, SafeDisplayName(rawName))
+		}
+		if p == "." || p == ".." {
+			return "", fmt.Errorf("%w: %q", ErrPathTraversal, SafeDisplayName(rawName))
 		}
 		if isWindowsReservedName(p) {
 			p = "_" + p
@@ -119,7 +228,7 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	}
 
 	if len(cleanParts) == 0 {
-		return "", fmt.Errorf("%w: empty entry name %q", ErrPathTraversal, rawName)
+		return "", fmt.Errorf("%w: empty entry name %q", ErrPathTraversal, SafeDisplayName(rawName))
 	}
 
 	if flatten {
@@ -127,6 +236,19 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	}
 
 	rel := filepath.Join(cleanParts...)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) || filepath.VolumeName(rel) != "" {
+		return "", fmt.Errorf("%w: %q", ErrPathTraversal, SafeDisplayName(rawName))
+	}
+	return rel, nil
+}
+
+// SanitizePath validates and cleans an archive entry path relative to destDir,
+// returning the resolved absolute path guaranteed to stay beneath destDir.
+func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
+	rel, err := SanitizeRelPath(rawName, flatten)
+	if err != nil {
+		return "", err
+	}
 	absDest, err := filepath.Abs(destDir)
 	if err != nil {
 		return "", err
@@ -136,134 +258,200 @@ func SanitizePath(destDir, rawName string, flatten bool) (string, error) {
 	// Final containment check using filepath.Rel.
 	relCheck, err := filepath.Rel(absDest, target)
 	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
-		return "", fmt.Errorf("%w: %q", ErrPathTraversal, rawName)
+		return "", fmt.Errorf("%w: %q", ErrPathTraversal, SafeDisplayName(rawName))
 	}
 
 	return target, nil
 }
 
-// checkNoSymlinks verifies that no existing path component inside absDest along target is a symlink.
-func checkNoSymlinks(absDest, target string) error {
-	rel, err := filepath.Rel(absDest, target)
-	if err != nil {
-		return err
-	}
-	cur := absDest
+// checkNoSymlinksRoot verifies via root.Lstat that no existing path component
+// inside root along rel is a symbolic link or irregular reparse point (e.g. Windows NTFS junction).
+func checkNoSymlinksRoot(root *os.Root, rel string) error {
+	var cur string
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "" || part == "." {
 			continue
 		}
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		fi, err := root.Lstat(cur)
 		if err != nil {
 			if os.IsNotExist(err) {
 				return nil
 			}
-			return err
+			// os.Root itself rejects escapes through external symlinks/reparse points.
+			return fmt.Errorf("%w: %v", ErrPathTraversal, err)
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("%w: symlink component %q", ErrPathTraversal, cur)
+		if fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return fmt.Errorf("%w: symlink or reparse component %q", ErrPathTraversal, cur)
 		}
 	}
 	return nil
 }
 
+func createRootTemp(root *os.Root, parentRel string) (*os.File, string, error) {
+	var rnd [8]byte
+	for i := 0; i < 16; i++ {
+		if _, err := rand.Read(rnd[:]); err != nil {
+			return nil, "", err
+		}
+		name := ".goextract-" + hex.EncodeToString(rnd[:])
+		tmpRel := name
+		if parentRel != "" && parentRel != "." {
+			tmpRel = filepath.Join(parentRel, name)
+		}
+		f, err := root.OpenFile(tmpRel, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			return f, tmpRel, nil
+		}
+		if !os.IsExist(err) {
+			return nil, "", err
+		}
+	}
+	return nil, "", errors.New("could not allocate unique temp file")
+}
+
+func (s *SafeSink) copyBounded(dst io.Writer, src io.Reader, displayName string) (int64, error) {
+	if src == nil {
+		return 0, nil
+	}
+	limit := s.effectiveMaxEntryBytes()
+	if maxTotal := s.effectiveMaxTotalBytes(); maxTotal > 0 {
+		rem := maxTotal - s.Result.Bytes
+		if rem < 0 {
+			rem = 0
+		}
+		if limit == 0 || rem < limit {
+			limit = rem
+		}
+	}
+	if limit <= 0 {
+		return io.Copy(dst, src)
+	}
+	n, err := io.Copy(dst, io.LimitReader(src, limit+1))
+	if err != nil {
+		return n, err
+	}
+	if n > limit {
+		return n, fmt.Errorf("%w: %q exceeds limit (%d bytes)", ErrExtractionLimitExceeded, displayName, limit)
+	}
+	return n, nil
+}
+
 // WriteEntry writes a single archive entry safely to disk (or drains into io.Discard in TestOnly mode).
 func (s *SafeSink) WriteEntry(entry format.Entry, r io.Reader) error {
-	target, err := SanitizePath(s.DestDir, entry.Name, s.Flatten)
+	displayName := SafeDisplayName(entry.Name)
+	rel, err := SanitizeRelPath(entry.Name, s.Flatten)
 	if err != nil {
 		return err
+	}
+	if _, err := SanitizePath(s.DestDir, entry.Name, s.Flatten); err != nil {
+		return err
+	}
+
+	s.entries++
+	if maxEntries := s.effectiveMaxEntries(); maxEntries > 0 && s.entries > maxEntries {
+		return fmt.Errorf("%w: entry count exceeds %d", ErrExtractionLimitExceeded, maxEntries)
 	}
 
 	if s.TestOnly {
 		var n int64
 		if r != nil && !entry.IsDir {
-			n, err = io.Copy(io.Discard, r)
+			n, err = s.copyBounded(io.Discard, r, displayName)
 			if err != nil {
-				return fmt.Errorf("test %q: %w", entry.Name, err)
+				return fmt.Errorf("test %q: %w", displayName, err)
 			}
 		}
 		s.Result.Extracted++
 		s.Result.Bytes += n
 		if !s.Quiet && s.Verbose {
-			fmt.Fprintf(s.LogOut, "  OK: %s (%d bytes)\n", entry.Name, n)
+			fmt.Fprintf(s.LogOut, "  OK: %s (%d bytes)\n", displayName, n)
 		}
 		return nil
 	}
 
-	if err := checkNoSymlinks(s.DestDir, target); err != nil {
+	root, err := s.ensureRoot()
+	if err != nil {
+		return err
+	}
+
+	if err := checkNoSymlinksRoot(root, rel); err != nil {
 		return err
 	}
 
 	if entry.IsDir {
-		if err := os.MkdirAll(target, 0o755); err != nil {
-			return fmt.Errorf("create dir %q: %w", entry.Name, err)
+		if err := root.MkdirAll(rel, 0o755); err != nil {
+			return fmt.Errorf("create dir %q: %w", displayName, err)
 		}
 		return nil
 	}
 
 	if !s.Overwrite {
-		if _, err := os.Stat(target); err == nil {
-			// Still drain reader if caller is streaming a solid archive.
+		if _, err := root.Lstat(rel); err == nil {
+			// Still drain reader if caller is streaming a solid archive (bounded).
 			if r != nil {
-				if _, derr := io.Copy(io.Discard, r); derr != nil {
+				if _, derr := s.copyBounded(io.Discard, r, displayName); derr != nil {
 					return derr
 				}
 			}
 			s.Result.Skipped++
 			if !s.Quiet {
-				fmt.Fprintf(s.LogOut, "  Skipping existing file: %s\n", entry.Name)
+				fmt.Fprintf(s.LogOut, "  Skipping existing file: %s\n", displayName)
 			}
 			return nil
 		}
 	}
 
-	parentDir := filepath.Dir(target)
-	if err := os.MkdirAll(parentDir, 0o755); err != nil {
-		return fmt.Errorf("create parent dir for %q: %w", entry.Name, err)
+	parentRel := filepath.Dir(rel)
+	if parentRel != "" && parentRel != "." {
+		if err := root.MkdirAll(parentRel, 0o755); err != nil {
+			return fmt.Errorf("create parent dir for %q: %w", displayName, err)
+		}
 	}
 
-	// Write to a sibling temp file first and rename into place only on clean completion,
+	// Write to a sibling temp file inside root first and rename into place only on clean completion,
 	// so mid-stream decompression/CRC errors never leave partial files or clobber existing ones.
-	tmpFile, err := os.CreateTemp(parentDir, ".goextract-*")
+	tmpFile, tmpRel, err := createRootTemp(root, parentRel)
 	if err != nil {
-		return fmt.Errorf("create temp file for %q: %w", entry.Name, err)
+		return fmt.Errorf("create temp file for %q: %w", displayName, err)
 	}
-	tmpPath := tmpFile.Name()
 
-	var n int64
-	if r != nil {
-		n, err = io.Copy(tmpFile, r)
-	}
+	n, copyErr := s.copyBounded(tmpFile, r, displayName)
 	closeErr := tmpFile.Close()
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("write %q: %w", entry.Name, err)
+	if copyErr != nil {
+		_ = root.Remove(tmpRel)
+		return fmt.Errorf("write %q: %w", displayName, copyErr)
 	}
 	if closeErr != nil {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("close %q: %w", entry.Name, closeErr)
+		_ = root.Remove(tmpRel)
+		return fmt.Errorf("close %q: %w", displayName, closeErr)
 	}
 
-	if err := os.Rename(tmpPath, target); err != nil {
+	if err := root.Rename(tmpRel, rel); err != nil {
 		if s.Overwrite {
-			_ = os.Chmod(target, 0o644)
-			err = os.Rename(tmpPath, target)
+			// Only chmod existing regular files (never symlinks or directories).
+			if fi, lerr := root.Lstat(rel); lerr == nil && fi.Mode().IsRegular() {
+				_ = root.Chmod(rel, 0o644)
+				err = root.Rename(tmpRel, rel)
+			}
 		}
 		if err != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("commit %q: %w", entry.Name, err)
+			_ = root.Remove(tmpRel)
+			return fmt.Errorf("commit %q: %w", displayName, err)
 		}
 	}
 
 	if !entry.ModTime.IsZero() {
-		_ = os.Chtimes(target, entry.ModTime, entry.ModTime)
+		_ = root.Chtimes(rel, entry.ModTime, entry.ModTime)
 	}
 
 	s.Result.Extracted++
 	s.Result.Bytes += n
 	if !s.Quiet {
-		fmt.Fprintf(s.LogOut, "  Extracted: %s (%d bytes)\n", entry.Name, n)
+		fmt.Fprintf(s.LogOut, "  Extracted: %s (%d bytes)\n", displayName, n)
 	}
 	return nil
 }

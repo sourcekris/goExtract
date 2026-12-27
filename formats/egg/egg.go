@@ -375,7 +375,12 @@ func parseArchive(r io.ReaderAt, size int64) (*eggArchive, error) {
 }
 
 func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
+	const maxEggBlockBytes int64 = 256 << 20
+	if int64(blk.uncompSize) > maxEggBlockBytes || int64(blk.compSize) > maxEggBlockBytes {
+		return nil, fmt.Errorf("egg: block size exceeds safety limit (%d/%d > %d)", blk.compSize, blk.uncompSize, maxEggBlockBytes)
+	}
 	sr := io.NewSectionReader(r, blk.dataOffset, int64(blk.compSize))
+	limit := int64(blk.uncompSize)
 	var out []byte
 	var err error
 
@@ -389,7 +394,7 @@ func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
 
 	case methodDeflate:
 		fr := flate.NewReader(sr)
-		out, err = io.ReadAll(fr)
+		out, err = io.ReadAll(io.LimitReader(fr, limit+1))
 		cerr := fr.Close()
 		if err != nil {
 			return nil, fmt.Errorf("egg: deflate decode: %w", err)
@@ -400,7 +405,7 @@ func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
 
 	case methodBZip2:
 		br := bzip2.NewReader(sr)
-		out, err = io.ReadAll(br)
+		out, err = io.ReadAll(io.LimitReader(br, limit+1))
 		if err != nil {
 			return nil, fmt.Errorf("egg: bzip2 decode: %w", err)
 		}
@@ -423,7 +428,7 @@ func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("egg: init LZMA decoder: %w", err)
 		}
-		out, err = io.ReadAll(lr)
+		out, err = io.ReadAll(io.LimitReader(lr, limit+1))
 		if err != nil {
 			return nil, fmt.Errorf("egg: LZMA decode: %w", err)
 		}
@@ -435,7 +440,7 @@ func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
 		return nil, fmt.Errorf("egg: unknown compression method %d", blk.method)
 	}
 
-	if uint32(len(out)) != blk.uncompSize {
+	if int64(len(out)) != int64(blk.uncompSize) {
 		return nil, fmt.Errorf("egg: block decoded size %d != expected %d", len(out), blk.uncompSize)
 	}
 	if got := crc32.ChecksumIEEE(out); got != blk.crc {

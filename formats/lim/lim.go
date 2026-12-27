@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"path"
 	"strings"
 	"time"
 
@@ -175,7 +174,7 @@ func parseLIM(r io.ReaderAt, size int64) (byte, []limMember, error) {
 				return 0, nil, fmt.Errorf("lim: empty filename at offset %d", off)
 			}
 			if curDir != "" {
-				name = path.Join(curDir, name)
+				name = strings.TrimRight(curDir, "/") + "/" + name
 			}
 
 			dataOff := off

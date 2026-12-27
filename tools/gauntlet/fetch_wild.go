@@ -30,7 +30,7 @@ func httpGetBytes(ctx context.Context, client *http.Client, rawURL string, maxBy
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "goExtract-gauntlet/0.4.5 (+https://github.com/sourcekris/goExtract)")
+	req.Header.Set("User-Agent", "goExtract-gauntlet/0.4.7 (+https://github.com/sourcekris/goExtract)")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

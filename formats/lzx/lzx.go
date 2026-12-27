@@ -233,12 +233,19 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 	for _, blk := range blocks {
 		var solidData []byte
 		if blk.totalSize > 0 {
+			const maxLZXBlockBytes int64 = 256 << 20
+			if blk.totalSize > maxLZXBlockBytes || blk.compSize > maxLZXBlockBytes {
+				return fmt.Errorf("lzx: solid block exceeds safety limit (%d bytes)", maxLZXBlockBytes)
+			}
 			sr := io.NewSectionReader(r, blk.dataOffset, blk.compSize)
 			switch blk.method {
 			case methodStore:
-				solidData, err = io.ReadAll(sr)
+				solidData, err = io.ReadAll(io.LimitReader(sr, blk.totalSize+1))
 				if err != nil {
 					return fmt.Errorf("lzx: read stored block: %w", err)
+				}
+				if int64(len(solidData)) > blk.totalSize {
+					return fmt.Errorf("lzx: stored block exceeds declared size %d", blk.totalSize)
 				}
 			case methodLZX:
 				var buf bytes.Buffer

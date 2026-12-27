@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"strings"
 	"time"
 
@@ -82,31 +81,19 @@ func compName(t byte) string {
 	}
 }
 
-// sanitizeAceName strips null terminators, drive letters, and path-traversal
-// components (defending against CVE-2018-20250 style crafted ACE filenames).
+// sanitizeAceName truncates at the first NUL byte and normalizes DOS backslashes
+// to forward slashes while preserving any ".." or drive-letter segments so
+// SafeSink rejects crafted ACE traversal paths (CVE-2018-20250) with ErrPathTraversal.
 func sanitizeAceName(raw []byte) string {
 	if nul := bytes.IndexByte(raw, 0); nul >= 0 {
 		raw = raw[:nul]
 	}
-	s := strings.ReplaceAll(string(raw), "\\", "/")
-	var parts []string
-	for _, seg := range strings.Split(s, "/") {
-		seg = strings.TrimSpace(seg)
-		if seg == "" || seg == "." || seg == ".." {
-			continue
-		}
-		if len(seg) >= 2 && seg[1] == ':' {
-			seg = seg[2:]
-			if seg == "" {
-				continue
-			}
-		}
-		parts = append(parts, seg)
-	}
-	if len(parts) == 0 {
+	s := strings.TrimSpace(strings.ReplaceAll(string(raw), "\\", "/"))
+	s = strings.TrimLeft(s, "/")
+	if s == "" {
 		return "unnamed"
 	}
-	return path.Join(parts...)
+	return s
 }
 
 type aceFile struct {

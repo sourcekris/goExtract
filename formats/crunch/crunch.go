@@ -415,9 +415,13 @@ func decodePayload(r io.ReaderAt, size int64, hdr *crunchHeader) ([]byte, uint16
 		return nil, 0, err
 	}
 
-	raw, err := io.ReadAll(rle90.NewReaderType2(bytes.NewReader(lzwBytes)))
+	const maxCrunchBytes int64 = 256 << 20
+	raw, err := io.ReadAll(io.LimitReader(rle90.NewReaderType2(bytes.NewReader(lzwBytes)), maxCrunchBytes+1))
 	if err != nil {
 		return nil, 0, fmt.Errorf("crunch: rle90 decode: %w", err)
+	}
+	if int64(len(raw)) > maxCrunchBytes {
+		return nil, 0, fmt.Errorf("crunch: decoded payload exceeds safety limit (%d bytes)", maxCrunchBytes)
 	}
 
 	calcSum := crc16.Sum16(raw)

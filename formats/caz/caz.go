@@ -463,9 +463,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 			if err != nil {
 				return fmt.Errorf("caz: classic DCL init: %w", err)
 			}
-			data, err = io.ReadAll(dr)
+			data, err = io.ReadAll(io.LimitReader(dr, cazXPMaxPlain+1))
 			if err != nil {
 				return fmt.Errorf("caz: classic DCL decode: %w", err)
+			}
+			if int64(len(data)) > cazXPMaxPlain {
+				return fmt.Errorf("caz: classic DCL member %q exceeds safety limit (%d bytes)", m.name, cazXPMaxPlain)
 			}
 			if m.hasCRC {
 				if got := crc32.ChecksumIEEE(data); got != m.crc32 {

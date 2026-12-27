@@ -30,7 +30,7 @@ func extractToolZip(zipPath, destDir, wantExe string) (string, error) {
 			continue
 		}
 		clean := filepath.Clean(f.Name)
-		if strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
+		if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) || filepath.IsAbs(clean) || filepath.VolumeName(clean) != "" {
 			continue
 		}
 		dst := filepath.Join(destDir, clean)

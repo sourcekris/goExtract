@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"strings"
 	"time"
 
@@ -180,7 +179,7 @@ func parseClassic(r io.ReaderAt, size int64) ([]sitEntry, error) {
 		if (dataMethod&folderMask) == 0x20 || (rsrcMethod&folderMask) == 0x20 {
 			fullPath := name
 			if len(dirStack) > 0 {
-				fullPath = path.Join(append(append([]string{}, dirStack...), name)...)
+				fullPath = strings.Join(dirStack, "/") + "/" + name
 			}
 			dirStack = append(dirStack, name)
 			entries = append(entries, sitEntry{
@@ -206,7 +205,7 @@ func parseClassic(r io.ReaderAt, size int64) ([]sitEntry, error) {
 
 		fullPath := name
 		if len(dirStack) > 0 {
-			fullPath = path.Join(append(append([]string{}, dirStack...), name)...)
+			fullPath = strings.Join(dirStack, "/") + "/" + name
 		}
 
 		if rsrcLen > 0 {
@@ -341,7 +340,7 @@ func parseSit5(r io.ReaderAt, size int64) ([]sitEntry, error) {
 		name := sanitizeName(nameBytes)
 		fullPath := name
 		if parent, ok := dirs[dirOffs]; ok && parent != "" {
-			fullPath = path.Join(parent, name)
+			fullPath = parent + "/" + name
 		}
 
 		// Block 2 begins immediately at hdrEnd.

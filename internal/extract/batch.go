@@ -77,6 +77,7 @@ func ExtractFile(path string, forceFormat string, opts format.ExtractOptions, ou
 	if err != nil {
 		return match, Result{}, err
 	}
+	defer sink.Close()
 
 	if !opts.Quiet {
 		variant := ""
@@ -167,24 +168,56 @@ func ExtractDir(srcDir string, bopts BatchOptions) (BatchSummary, error) {
 
 		targetDir := absDest
 		if bopts.CreateSubfolders {
-			stem := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
-			if stem == "" {
-				stem = filepath.Base(p)
+			base := filepath.Base(p)
+			stem := strings.TrimSuffix(base, filepath.Ext(base))
+			relSub, sanErr := SanitizeRelPath(stem, true)
+			if sanErr != nil {
+				// Fall back to the sanitized full basename (or prefixed if leading dots) so
+				// filenames like "...zar" can never escape absDest via "..".
+				relSub, sanErr = SanitizeRelPath(base, true)
 			}
-			targetDir = filepath.Join(absDest, stem)
+			if sanErr != nil {
+				relSub, sanErr = SanitizeRelPath("_"+strings.TrimLeft(base, ". "), true)
+			}
+			if sanErr != nil {
+				fmt.Fprintf(bopts.ErrOut, "error: unsafe subfolder name for %s: %v\n", SafeDisplayName(p), sanErr)
+				summary.Failed++
+				return nil
+			}
+			targetDir = filepath.Join(absDest, relSub)
 			if !bopts.TestOnly {
-				if _, statErr := os.Stat(targetDir); statErr == nil && !bopts.Overwrite {
+				if err := os.MkdirAll(absDest, 0o755); err != nil {
+					fmt.Fprintf(bopts.ErrOut, "error creating %s: %v\n", absDest, err)
+					summary.Failed++
+					return nil
+				}
+				destRoot, rerr := os.OpenRoot(absDest)
+				if rerr != nil {
+					fmt.Fprintf(bopts.ErrOut, "error opening %s: %v\n", absDest, rerr)
+					summary.Failed++
+					return nil
+				}
+				if serr := checkNoSymlinksRoot(destRoot, relSub); serr != nil {
+					_ = destRoot.Close()
+					fmt.Fprintf(bopts.ErrOut, "error: %s: %v\n", SafeDisplayName(p), serr)
+					summary.Failed++
+					return nil
+				}
+				if _, statErr := destRoot.Lstat(relSub); statErr == nil && !bopts.Overwrite {
+					_ = destRoot.Close()
 					if !bopts.Quiet {
-						fmt.Fprintf(bopts.Out, "Skipping %s: subfolder %s already exists\n", p, targetDir)
+						fmt.Fprintf(bopts.Out, "Skipping %s: subfolder %s already exists\n", SafeDisplayName(p), targetDir)
 					}
 					summary.Skipped++
 					return nil
 				}
-				if err := os.MkdirAll(targetDir, 0o755); err != nil {
+				if err := destRoot.MkdirAll(relSub, 0o755); err != nil {
+					_ = destRoot.Close()
 					fmt.Fprintf(bopts.ErrOut, "error creating %s: %v\n", targetDir, err)
 					summary.Failed++
 					return nil
 				}
+				_ = destRoot.Close()
 			}
 		}
 
