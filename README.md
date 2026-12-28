@@ -144,6 +144,13 @@ goextract formats
 
 Common system-package formats (ZIP, GZIP, TAR, BZip2, XZ, 7z, RAR, Zstd, LZ4, CAB, etc.) are intentionally out of scope for native re-implementation; `goextract` identifies them by content and reports `unsupported common system package format`.
 
+## Self-Extracting Archive (SFX) Support
+
+`goextract` automatically detects and extracts embedded archive payloads from executable SFX stubs without relying on file extensions:
+
+- **Exact executable overlays**: Win32/Win64 `PE`, Win16 `NE`, and MS-DOS `MZ` executables.
+- **Bounded stub scanning**: Win32 PE stubs with post-section config headers (e.g., `DECLHA3`), MS-DOS `.COM` (`0xEB`/`0xE9`, PMarc `-pms-`), Amiga Hunk (`.run`), Atari ST GEMDOS (`.tos`), Sharp X68000 Human68k (`.x`), and `ELF` executables across LHA/LArc/PMarc (`lhark`, `lzs`, `pma`), `ace`, `alz`, `arcfs`, `asd`, `bsa`, `caz`, `egg`, `esp`, `imp`, `lim`, `lza`, `sqx`, `sqz`, `uc`, and `uha`, plus system-package SFX identification (`7z`, `rar`, `cab`, `zip`).
+
 ## Security
 
 - **Destination Confinement (`os.Root`)**: Disk extraction runs through Go's `*os.Root` (`os.OpenRoot`) inside `SafeSink`, rejecting `..` traversal, absolute/drive-prefixed paths, Windows reserved/trailing-dot/space names, POSIX symlinks, and Windows NTFS junctions without TOCTOU races.

@@ -61,6 +61,10 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 				}, nil
 			}
 		}
+		if sfxMatch, ok := scanNativeSFX(r, size, offsets, f.ID()); ok {
+			sfxMatch.Source = "override+sfx"
+			return sfxMatch, nil
+		}
 		return Match{
 			Kind:       KindNative,
 			Format:     f,
@@ -134,6 +138,15 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 				DataOffset: off,
 			}, nil
 		}
+	}
+
+	// Stage 2.5: Bounded executable-stub SFX scanning (DOS .COM, Win16 NE,
+	// Win32 PE with SFX config headers, Amiga Hunk, Atari GEMDOS, Human68k, ELF).
+	if sfxMatch, ok := scanNativeSFX(r, size, offsets, ""); ok {
+		return sfxMatch, nil
+	}
+	if sysSFX, ok := scanSystemSFX(r, size, offsets); ok {
+		return sysSFX, nil
 	}
 
 	// Stage 3: Broad fallback via sourcekris/idarc (190+ signatures).
