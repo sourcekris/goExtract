@@ -582,7 +582,7 @@ func decodeDistilled11(r io.Reader, origLen int64) ([]byte, error) {
 	if origLen > 0 && origLen <= 1<<20 {
 		out.Grow(int(origLen))
 	}
-	rb := ringbuf.New(8192, 0, &out, origLen)
+	rb := ringbuf.New(8192, ' ', &out, origLen)
 
 	var pos int64
 	for !rb.Done() {

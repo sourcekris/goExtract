@@ -94,6 +94,7 @@ func parseArchive(r io.ReaderAt, size int64) (*parsedArchive, error) {
 	if ver == 0 || ver > skyMaxVersionBCD {
 		return nil, fmt.Errorf("sky: unsupported archive version 0x%02x", ver)
 	}
+	hdrEntries := int(binary.LittleEndian.Uint16(ahdr[4:6]))
 	arcCommentLen := int64(binary.LittleEndian.Uint16(ahdr[10:12]))
 	pos := int64(skyArchiveHdrSz) + arcCommentLen
 	if pos > size {
@@ -101,8 +102,14 @@ func parseArchive(r io.ReaderAt, size int64) (*parsedArchive, error) {
 	}
 
 	var entries []skyEntry
+	parsedCount := 0
 	var ehdr [skyEntryHdrSz]byte
 	for pos < size {
+		// SKY -je self-extracting archives append a 4-byte LE uint32 offset
+		// trailer at EOF pointing back to the 0x40BC archive header.
+		if hdrEntries > 0 && parsedCount >= hdrEntries && size-pos == 4 {
+			break
+		}
 		if pos+skyEntryHdrSz > size {
 			return nil, fmt.Errorf("sky: truncated entry header at offset %d", pos)
 		}
@@ -150,6 +157,7 @@ func parseArchive(r io.ReaderAt, size int64) (*parsedArchive, error) {
 				wantSum:    wantSum,
 			})
 		}
+		parsedCount++
 		pos += totalLen
 	}
 

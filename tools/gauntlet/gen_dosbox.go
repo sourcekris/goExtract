@@ -12,6 +12,14 @@ import (
 	"time"
 )
 
+type dosSFXVariant struct {
+	tag         string
+	outFile     string // default "OUT.EXE"
+	cmdTemplate string
+	profiles    []string // e.g. ["ascii_text", "multi_flat"]
+	matchMode   string   // default "basename" ("exact" for nested)
+}
+
 type dosToolSpec struct {
 	fmtID      string
 	zipRel     string
@@ -28,6 +36,8 @@ type dosToolSpec struct {
 	nestedProfile  string // default "multi_nested"
 	nestedMatch    string // default "exact" ("suffix" for ACB/DWC/MDCD)
 	nestedSubRoot  string // if set (e.g. "DATA"), materialize files under subDir/<nestedSubRoot>/
+	// Optional verified SFX generation recipes (empirically verified per DOS archiver).
+	sfxVariants []dosSFXVariant
 	// buildCmd returns the DOS command line inside E:\<jobdir> where D: has the tool
 	// and files are either singleFile or *.* (for multi_flat).
 	variants []dosVariant
@@ -60,6 +70,22 @@ func dosToolCatalog() []dosToolSpec {
 		sp.nestedSubRoot = subRoot
 		return sp
 	}
+	withSFX := func(sp dosToolSpec, sfx ...dosSFXVariant) dosToolSpec {
+		sp.sfxVariants = append(sp.sfxVariants, sfx...)
+		return sp
+	}
+	sfxFlat := func(tag, cmd string, profs ...string) dosSFXVariant {
+		if len(profs) == 0 {
+			profs = []string{"ascii_text", "multi_flat"}
+		}
+		return dosSFXVariant{tag: tag, outFile: "OUT.EXE", cmdTemplate: cmd, profiles: profs, matchMode: "basename"}
+	}
+	sfxNested := func(tag, cmd string, prof string) dosSFXVariant {
+		if prof == "" {
+			prof = "multi_nested"
+		}
+		return dosSFXVariant{tag: tag, outFile: "OUT.EXE", cmdTemplate: cmd, profiles: []string{prof}, matchMode: "exact"}
+	}
 	return []dosToolSpec{
 		withNestedOpts(
 			std("acb", `dos\acb\acb_200c.zip`, "ACB.EXE", "acb", "D:ACB b {out} {in}"),
@@ -80,45 +106,71 @@ func dosToolCatalog() []dosToolSpec {
 		withNested(std("ar7", `dos\ar7\ar712.zip`, "AR7.EXE", "ar7", "D:AR7 a {out} {in}"), "D:AR7 a {out} {relfiles}"),
 		std("arg", `dos\arg\arg.zip`, "ARG.EXE", "arg", "D:ARG a {out} {in}"),
 		withNested(std("arh", `dos\arh\squash.zip`, "SQUASH.EXE", "arh", "D:SQUASH a {out} {in}"), "D:SQUASH a {out} *.* -r"),
-		withNested(std("arhangel", `dos\arhangel\arh140.zip`, "ARHANGEL.EXE", "lg", "D:ARHANGEL a {out} {in}"), "D:ARHANGEL a -r {out} *.*"),
+		withSFX(withNested(std("arhangel", `dos\arhangel\arh140.zip`, "ARHANGEL.EXE", "lg", "D:ARHANGEL a {out} {in}"), "D:ARHANGEL a -r {out} *.*"),
+			sfxFlat("sfx", "D:ARHANGEL a OUT.LG {in}\r\nD:ARHANGEL s OUT.LG"),
+			sfxNested("sfx-nested", "D:ARHANGEL a -r OUT.LG *.*\r\nD:ARHANGEL s OUT.LG", "multi_nested"),
+		),
 		withNested(std("arq", `dos\arq\arq32.zip`, "ARQ.EXE", "arq", "D:ARQ -a {out} {in}"), "D:ARQ -as {out} *.*"),
 		std("arx", `dos\arx\arx100.zip`, "ARX.EXE", "arx", "D:ARX a {out} {in}"),
 		std("blink", `dos\blink\blink.zip`, "BLINK.EXE", "bli", "D:BLINK a {out} {in}"),
-		withNested(std("bsa", `dos\bsa\bsa.zip`, "BSA.EXE", "bsa", "D:BSA a {out} {in}"), "D:BSA a -r {out} *.*"),
-		withNested(std("car", `dos\car\car150.zip`, "CAR.EXE", "car", "D:CAR a {out} {in}"), "D:CAR a -r {out} *.*"),
-		withNestedOpts(
+		withSFX(withNested(std("bsa", `dos\bsa\bsa.zip`, "BSA.EXE", "bsa", "D:BSA a {out} {in}"), "D:BSA a -r {out} *.*"),
+			sfxFlat("sfx", "D:BSA a -js OUT.EXE {in}"),
+			sfxNested("sfx-nested", "D:BSA a -r -js OUT.EXE *.*", "multi_nested"),
+		),
+		withSFX(withNested(std("car", `dos\car\car150.zip`, "CAR.EXE", "car", "D:CAR a {out} {in}"), "D:CAR a -r {out} *.*"),
+			sfxFlat("sfx", "D:CAR a OUT.CAR {in}\r\nD:CAR s OUT.CAR"),
+			sfxNested("sfx-nested", "D:CAR a -r OUT.CAR *.*\r\nD:CAR s OUT.CAR", "multi_nested"),
+		),
+		withSFX(withNestedOpts(
 			std("dwc", `dos\dwc\dwc-a510.zip`, "DWC.EXE", "dwc", "D:DWC a {out} {in}"),
 			"multi_nested_unique", "suffix", "", "D:DWC ar {out} {relfiles}",
-		),
+		), sfxFlat("sfx", "D:DWC a OUT.DWC {in}\r\nD:DWC as OUT.DWC D:\\DWCSFX.EXE\r\nREN OUT.DWC OUT.EXE")),
 		withNested(std("eri", `dos\eri\eri51fre.zip`, "ERI.EXE", "eri", "D:ERI a {out} {in}"), "D:ERI a -r {out} *.*"),
-		withNested(dosToolSpec{
+		withSFX(withNested(dosToolSpec{
 			fmtID: "esp", zipRel: `dos\esp\esp_v192.zip`, exeName: "ESP.EXE", ext: "esp", needsC: true, matchMode: "basename",
 			variants: []dosVariant{
 				{tag: "def", cmdTemplate: "D:ESP {out} {in}"},
 				{tag: "m4", cmdTemplate: "D:ESP /m4 {out} {in}"},
 			},
 		}, "D:ESP /r {out} *.*"),
-		withNested(std("gsarc", `dos\gsarc\pak251.zip`, "PAK.EXE", "pak", "D:PAK a {out} {in}",
+			sfxFlat("sfx", "D:ESP OUT.ESP {in}\r\nD:ESP2EXE OUT.ESP OUT.EXE"),
+			sfxNested("sfx-nested", "D:ESP /r OUT.ESP *.*\r\nD:ESP2EXE OUT.ESP OUT.EXE", "multi_nested"),
+		),
+		withSFX(withNested(std("gsarc", `dos\gsarc\pak251.zip`, "PAK.EXE", "pak", "D:PAK a {out} {in}",
 			dosVariant{"crush", "D:PAK a /C {out} {in}"},
 			dosVariant{"store", "D:PAK a /S {out} {in}"},
 		), "D:PAK a /I /P {out} *.*"),
+			sfxFlat("sfx-distill", "D:PAK a /EXE OUT {in}", "ascii_text", "highly_compressible", "multi_flat"),
+			sfxFlat("sfx-crush", "D:PAK a /C /EXE OUT {in}", "ascii_text"),
+			sfxNested("sfx-nested", "D:PAK a /I /P /EXE OUT *.*", "multi_nested"),
+		),
 		withNested(std("ha", `dos\ha\ha0999.zip`, "HA.EXE", "ha", "D:HA a {out} {in}",
 			dosVariant{"asc", "D:HA a21 {out} {in}"},
 			dosVariant{"hsc", "D:HA a22 {out} {in}"},
 		), "D:HA ar {out} *.*"),
 		std("hap", `dos\hap\HAP300.ZIP`, "HAP3.EXE", "hap", "D:HAP3 a {out} {in}"),
-		withNestedOpts(
+		withSFX(withNestedOpts(
 			std("hyp", `dos\hyp\HYPER2_6.ZIP`, "HYPER.EXE", "hyp", "D:HYPER -a {out} {in}"),
 			"multi_nested_nonempty", "exact", "", "D:HYPER -a -r -p {out} *.*",
 		),
+			sfxFlat("sfx", "D:HYPER -a OUT.HYP {in}\r\nCOPY /B D:\\HYPER.EXE+OUT.HYP OUT.EXE"),
+			sfxNested("sfx-nested", "D:HYPER -a -r -p OUT.HYP *.*\r\nCOPY /B D:\\HYPER.EXE+OUT.HYP OUT.EXE", "multi_nested_nonempty"),
+		),
 		std("jar", `dos\jar\jarcs094.zip`, "JARCS.EXE", "jar", "D:JARCS A {out} {in}"),
-		std("jrc", `dos\jrc\JRC110.ZIP`, "JRC.EXE", "jrc", "D:JRC {out} {in}"),
-		withNested(std("lhark", `dos\lhark\lhark04d.zip`, "LHARK.EXE", "lzh", "D:LHARK a {out} {in}",
+		withSFX(std("jrc", `dos\jrc\JRC110.ZIP`, "JRC.EXE", "jrc", "D:JRC {out} {in}"),
+			sfxFlat("sfx", "D:JRC OUT.JRC {in}\r\nCOPY /B D:\\SELFEX+OUT.JRC OUT.EXE"),
+		),
+		withSFX(withNested(std("lhark", `dos\lhark\lhark04d.zip`, "LHARK.EXE", "lzh", "D:LHARK a {out} {in}",
 			dosVariant{"c0", "D:LHARK a -c0 {out} {in}"},
 			dosVariant{"c5", "D:LHARK a -c5 {out} {in}"},
 		), "D:LHARK a -r -p {out} *.*"),
+			sfxFlat("sfx", "D:LHARK a OUT.LZH {in}\r\nD:LHARK s OUT.LZH"),
+			sfxNested("sfx-nested", "D:LHARK a -r -p OUT.LZH *.*\r\nD:LHARK s OUT.LZH", "multi_nested"),
+		),
 		withNested(std("lim", `dos\lim\LIMIT12.ZIP`, "LIMIT.EXE", "lim", "D:LIMIT a {out} {in}"), "D:LIMIT a -r -s {out} *.*"),
-		withNested(std("lzs", `dos\lzs\LARC333.ZIP`, "LARC.EXE", "lzs", "D:LARC a {out} {in}"), "D:LARC a {out} {relfiles}"),
+		withSFX(withNested(std("lzs", `dos\lzs\LARC333.ZIP`, "LARC.EXE", "lzs", "D:LARC a {out} {in}"), "D:LARC a {out} {relfiles}"),
+			dosSFXVariant{tag: "sfx-com", outFile: "OUT.COM", cmdTemplate: "D:LARC a OUT.LZS {in}\r\nD:LARC s OUT.LZS", profiles: []string{"ascii_text", "multi_flat"}, matchMode: "basename"},
+		),
 		{
 			fmtID: "lzw", zipRel: `dos\lzw\lzw.zip`, exeName: "LZWCOM.EXE", ext: "lzw",
 			singleOnly: true, headerless: true, matchMode: "single_content",
@@ -131,11 +183,11 @@ func dosToolCatalog() []dosToolSpec {
 		std("micrognosis", `dos\micrognosis\MAR10.ZIP`, "MAR.EXE", "mar", "D:MAR a {out} {in}"),
 		std("mpc", `dos\mpc\mpc3_00.zip`, "MPC.EXE", "mp3", "D:MPC {out} {in}"),
 		std("xie", `dos\msxie\msxie140.zip`, "MSXIE.COM", "xie", "D:MSXIE a {out} {in}"),
-		{
+		withSFX(dosToolSpec{
 			fmtID: "nsk", zipRel: `dos\nsk\nsk50.zip`, exeName: "NSK.EXE", ext: "nsk",
 			singleOnly: true, matchMode: "basename",
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:NSK {in} /T:{out}"}},
-		},
+		}, sfxFlat("sfx", "D:NSK {in} /a /T:OUT.EXE", "ascii_text", "highly_compressible")),
 		withNested(std("pft", `dos\pak\FINISH26.ZIP`, "PACKER.EXE", "pft", "D:PACKER {out} {in}"), "D:PACKER {out} *.* /S"),
 		std("paq", `dos\paq\pak1_0.zip`, "OPAQ.EXE", "paq", "D:OPAQ a {out} {in}"),
 		{
@@ -144,17 +196,24 @@ func dosToolCatalog() []dosToolSpec {
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:PUT {in} {out} QUIET"}},
 		},
 		withNested(std("q", `dos\q\quant097.zip`, "PAQ.EXE", "q", "D:PAQ {out} {in}"), "D:PAQ -r -p {out} *.*"),
-		withNestedOpts(
+		withSFX(withNestedOpts(
 			std("rax", `dos\rax\rax_102.zip`, "RAX.EXE", "rax", "D:RAX a {out} {in}"),
 			"multi_nested_nonempty", "exact", "", "D:RAX a {out} *.*\r\nD:RAX a {out} SUBA\\*.*\r\nD:RAX a {out} SUBB\\DEEP\\*.*",
-		),
+		), sfxFlat("sfx", "D:RAX a OUT.RAX {in}\r\nD:AUTORAX OUT.RAX")),
 		withNested(std("rkv", `dos\rkv\rkv192b1.zip`, "RKIVE.EXE", "rkv", "D:RKIVE {out} {in}",
 			dosVariant{"mf1", "D:RKIVE -mf1 {out} {in}"},
 			dosVariant{"mb1", "D:RKIVE -mb1 {out} {in}"},
 		), "D:RKIVE -mf1 -r {out} *.*"),
 		withNested(std("sar", `dos\sar\sar1.zip`, "SAR.EXE", "sar", "D:SAR a {out} {in}"), "D:SAR a {out} {relfiles}"),
-		withNested(std("sky", `dos\sky\sky115.zip`, "SKY.EXE", "sky", "D:SKY a {out} {in}"), "D:SKY a -r {out} *.*"),
-		withNested(std("sqz", `dos\sqz\sqz1084.zip`, "SQZ.EXE", "sqz", "D:SQZ a {out} {in}"), "D:SQZ a /sp0 {out} *.*"),
+		withSFX(withNested(std("sky", `dos\sky\sky115.zip`, "SKY.EXE", "sky", "D:SKY a {out} {in}"), "D:SKY a -r {out} *.*"),
+			sfxFlat("sfx", "D:SKY a -je OUT.SKY {in}"),
+			sfxNested("sfx-nested", "D:SKY a -r -je OUT.SKY *.*", "multi_nested"),
+		),
+		withSFX(withNested(std("sqz", `dos\sqz\sqz1084.zip`, "SQZ.EXE", "sqz", "D:SQZ a {out} {in}"), "D:SQZ a /sp0 {out} *.*"),
+			sfxFlat("sfx", "D:SQZ a OUT {in}\r\nD:SQZ s OUT"),
+			sfxFlat("sfx-jr", "D:SQZ a OUT {in}\r\nCOPY /B D:\\SQZSFXJR.EXE+OUT.SQZ OUT.EXE"),
+			sfxNested("sfx-nested", "D:SQZ a /sp0 OUT *.*\r\nD:SQZ s OUT", "multi_nested"),
+		),
 		{
 			fmtID: "tsc", zipRel: `dos\tsc\tscomp.zip`, exeName: "TSCOMP.EXE", ext: "tsc",
 			singleOnly: true, matchMode: "basename",
@@ -173,6 +232,14 @@ func dosToolCatalog() []dosToolSpec {
 }
 
 func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
+	return runGenDOSBoxFiltered(corpusDir, uniDir, dosboxPath, false)
+}
+
+func runGenDOSBoxSFX(corpusDir, uniDir, dosboxPath string) error {
+	return runGenDOSBoxFiltered(corpusDir, uniDir, dosboxPath, true)
+}
+
+func runGenDOSBoxFiltered(corpusDir, uniDir, dosboxPath string, onlySFX bool) error {
 	if _, err := os.Stat(dosboxPath); err != nil {
 		return fmt.Errorf("DOSBox not found at %s: %w", dosboxPath, err)
 	}
@@ -183,6 +250,9 @@ func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
 	profiles := BuildPayloadProfiles()
 	toolsRoot := filepath.Join(corpusDir, "work", "tools", "dos")
 	stageRoot := filepath.Join(corpusDir, "work", "dos_stage")
+	if onlySFX {
+		stageRoot = filepath.Join(corpusDir, "work", "dos_sfx_stage")
+	}
 	_ = os.RemoveAll(stageRoot)
 	if err := os.MkdirAll(stageRoot, 0o755); err != nil {
 		return err
@@ -199,7 +269,14 @@ func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
 	scanSrc := filepath.Join(uniDir, "tools", "SCANCODE.COM")
 	scanData, _ := os.ReadFile(scanSrc)
 
-	catalog := dosToolCatalog()
+	allCatalog := dosToolCatalog()
+	var catalog []dosToolSpec
+	for _, sp := range allCatalog {
+		if onlySFX && len(sp.sfxVariants) == 0 {
+			continue
+		}
+		catalog = append(catalog, sp)
+	}
 	type batchResult struct {
 		fmtID string
 		items []struct {
@@ -219,14 +296,18 @@ func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
 	results := make(chan batchResult, len(catalog))
 	var wg sync.WaitGroup
 	workers := 4
-	fmt.Printf("Running batched headless DOSBox packing for %d real DOS archivers (%d parallel instances)...\n", len(catalog), workers)
+	label := "dosbox"
+	if onlySFX {
+		label = "dosbox-sfx"
+	}
+	fmt.Printf("Running batched headless DOSBox packing for %d real DOS archivers (%s, %d parallel instances)...\n", len(catalog), label, workers)
 
 	for w := 0; w < workers; w++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			for sp := range jobs {
-				br := runOneDOSBoxArchiver(sp, uniDir, toolsRoot, stageRoot, dosboxPath, confPath, scanData, profiles)
+				br := runOneDOSBoxArchiver(sp, uniDir, toolsRoot, stageRoot, dosboxPath, confPath, scanData, profiles, onlySFX)
 				results <- br
 			}
 		}()
@@ -238,7 +319,7 @@ func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
 	okTools := 0
 	for br := range results {
 		if br.err != nil {
-			fmt.Printf("  [dosbox] %-11s WARN: %v\n", br.fmtID, br.err)
+			fmt.Printf("  [%s] %-11s WARN: %v\n", label, br.fmtID, br.err)
 		}
 		cnt := 0
 		for _, it := range br.items {
@@ -250,19 +331,19 @@ func runGenDOSBox(corpusDir, uniDir, dosboxPath string) error {
 		}
 		if cnt > 0 {
 			okTools++
-			fmt.Printf("  [dosbox] %-11s +%d archives\n", br.fmtID, cnt)
+			fmt.Printf("  [%s] %-11s +%d archives\n", label, br.fmtID, cnt)
 		}
 	}
 
 	if err := cs.Save(); err != nil {
 		return err
 	}
-	fmt.Printf("gen-dosbox complete: +%d archives from %d/%d DOS archivers (total corpus: %d)\n",
-		added, okTools, len(catalog), len(cs.Entries()))
+	fmt.Printf("gen-%s complete: +%d archives from %d/%d DOS archivers (total corpus: %d)\n",
+		label, added, okTools, len(catalog), len(cs.Entries()))
 	return nil
 }
 
-func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPath, confPath string, scanData []byte, profiles map[string]PayloadProfile) (res struct {
+func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPath, confPath string, scanData []byte, profiles map[string]PayloadProfile, onlySFX bool) (res struct {
 	fmtID string
 	items []struct {
 		data  []byte
@@ -298,6 +379,7 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 	type expectedArc struct {
 		subDir    string
 		outFile   string
+		source    string
 		variant   string
 		profile   string
 		matchMode string
@@ -307,110 +389,154 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 	bat.WriteString("@echo off\r\n")
 
 	jobIdx := 0
-	// Schedule nested subdirectory jobs FIRST so slow DOSBox archivers always finish
-	// their nested subdirectory archives before any large flat profiles.
-	for _, nv := range sp.nestedVariants {
-		pn := sp.nestedProfile
-		if pn == "" {
-			pn = "multi_nested"
+	// Schedule verified SFX jobs FIRST (fast and high-value).
+	for _, sv := range sp.sfxVariants {
+		outFile := sv.outFile
+		if outFile == "" {
+			outFile = "OUT.EXE"
 		}
-		matchMode := sp.nestedMatch
+		matchMode := sv.matchMode
 		if matchMode == "" {
-			matchMode = "exact"
+			matchMode = "basename"
 		}
-		prof := profiles[pn]
-		jobIdx++
-		subName := fmt.Sprintf("J%02d", jobIdx)
-		subDir := filepath.Join(workDir, subName)
-		matDir := subDir
-		if sp.nestedSubRoot != "" {
-			matDir = filepath.Join(subDir, sp.nestedSubRoot)
-		}
-		if _, err := prof.WriteToDir(matDir); err != nil {
-			continue
-		}
-		outName := fmt.Sprintf("OUT.%s", strings.ToUpper(sp.ext))
-		outArg := outName
-		if sp.fmtID == "sqz" {
-			outArg = "OUT"
-		}
-		relDOS := make([]string, len(prof.Files))
-		for i, pf := range prof.Files {
-			relDOS[i] = strings.ReplaceAll(pf.RelPath, "/", `\`)
-		}
-		tmpl := nv.cmdTemplate
-		var cmdBlock string
-		if strings.HasPrefix(tmpl, "{eachfile:") && strings.HasSuffix(tmpl, "}") {
-			inner := tmpl[len("{eachfile:") : len(tmpl)-1]
-			var lines []string
-			for _, rf := range relDOS {
-				l := strings.ReplaceAll(inner, "{file}", rf)
-				l = strings.ReplaceAll(l, "{out}", outArg)
-				l = strings.ReplaceAll(l, "{job}", subName)
-				lines = append(lines, l)
-			}
-			cmdBlock = strings.Join(lines, "\r\n")
-		} else {
-			cmdBlock = strings.ReplaceAll(tmpl, "{out}", outArg)
-			cmdBlock = strings.ReplaceAll(cmdBlock, "{job}", subName)
-			cmdBlock = strings.ReplaceAll(cmdBlock, "{relfiles}", strings.Join(relDOS, " "))
-		}
-		fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, cmdBlock)
-		expected = append(expected, expectedArc{
-			subDir:    subDir,
-			outFile:   outName,
-			variant:   "dos-" + nv.tag,
-			profile:   pn,
-			matchMode: matchMode,
-		})
-	}
-
-	for _, v := range sp.variants {
-		for _, pn := range profList {
-			// For secondary variants, pack 3 representative profiles (ascii, highly_comp, multi_flat) to stay fast
-			if v.tag != sp.variants[0].tag && pn != "ascii_text" && pn != "highly_compressible" && pn != "multi_flat" {
-				continue
-			}
-			// Keep slow emulated DOS compressors fast on large payloads (DOSBox emulated CPU!)
-			if (sp.fmtID == "acb" || sp.fmtID == "amg" || sp.fmtID == "arh" || sp.fmtID == "rkv" || sp.fmtID == "eri" || sp.fmtID == "arhangel" || sp.fmtID == "hap" || sp.fmtID == "ha" || sp.fmtID == "sky") &&
-				(pn == "highly_compressible" || pn == "binary_structured") {
-				continue
-			}
-
+		for _, pn := range sv.profiles {
+			prof := profiles[pn]
 			jobIdx++
 			subName := fmt.Sprintf("J%02d", jobIdx)
 			subDir := filepath.Join(workDir, subName)
-			prof := profiles[pn]
 			if _, err := prof.WriteToDir(subDir); err != nil {
 				continue
 			}
-			outName := fmt.Sprintf("OUT.%s", strings.ToUpper(sp.ext))
 			inArg := "*.*"
 			if len(prof.Files) == 1 {
 				inArg = filepath.Base(prof.Files[0].RelPath)
-			} else if sp.fmtID == "jar" {
-				names := make([]string, len(prof.Files))
-				for i, pf := range prof.Files {
-					names[i] = filepath.Base(pf.RelPath)
-				}
-				inArg = strings.Join(names, " ")
 			}
-			// SQZ appends .SQZ automatically when given base name
+			relDOS := make([]string, len(prof.Files))
+			for i, pf := range prof.Files {
+				relDOS[i] = strings.ReplaceAll(pf.RelPath, "/", `\`)
+			}
+			cmdBlock := strings.ReplaceAll(sv.cmdTemplate, "{in}", inArg)
+			cmdBlock = strings.ReplaceAll(cmdBlock, "{relfiles}", strings.Join(relDOS, " "))
+			fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, cmdBlock)
+			expected = append(expected, expectedArc{
+				subDir:    subDir,
+				outFile:   outFile,
+				source:    "gen-dosbox-sfx",
+				variant:   "dos-" + sv.tag,
+				profile:   pn,
+				matchMode: matchMode,
+			})
+		}
+	}
+
+	if !onlySFX {
+		// Schedule nested subdirectory jobs FIRST so slow DOSBox archivers always finish
+		// their nested subdirectory archives before any large flat profiles.
+		for _, nv := range sp.nestedVariants {
+			pn := sp.nestedProfile
+			if pn == "" {
+				pn = "multi_nested"
+			}
+			matchMode := sp.nestedMatch
+			if matchMode == "" {
+				matchMode = "exact"
+			}
+			prof := profiles[pn]
+			jobIdx++
+			subName := fmt.Sprintf("J%02d", jobIdx)
+			subDir := filepath.Join(workDir, subName)
+			matDir := subDir
+			if sp.nestedSubRoot != "" {
+				matDir = filepath.Join(subDir, sp.nestedSubRoot)
+			}
+			if _, err := prof.WriteToDir(matDir); err != nil {
+				continue
+			}
+			outName := fmt.Sprintf("OUT.%s", strings.ToUpper(sp.ext))
 			outArg := outName
 			if sp.fmtID == "sqz" {
 				outArg = "OUT"
 			}
-			line := strings.ReplaceAll(v.cmdTemplate, "{out}", outArg)
-			line = strings.ReplaceAll(line, "{in}", inArg)
-
-			fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, line)
+			relDOS := make([]string, len(prof.Files))
+			for i, pf := range prof.Files {
+				relDOS[i] = strings.ReplaceAll(pf.RelPath, "/", `\`)
+			}
+			tmpl := nv.cmdTemplate
+			var cmdBlock string
+			if strings.HasPrefix(tmpl, "{eachfile:") && strings.HasSuffix(tmpl, "}") {
+				inner := tmpl[len("{eachfile:") : len(tmpl)-1]
+				var lines []string
+				for _, rf := range relDOS {
+					l := strings.ReplaceAll(inner, "{file}", rf)
+					l = strings.ReplaceAll(l, "{out}", outArg)
+					l = strings.ReplaceAll(l, "{job}", subName)
+					lines = append(lines, l)
+				}
+				cmdBlock = strings.Join(lines, "\r\n")
+			} else {
+				cmdBlock = strings.ReplaceAll(tmpl, "{out}", outArg)
+				cmdBlock = strings.ReplaceAll(cmdBlock, "{job}", subName)
+				cmdBlock = strings.ReplaceAll(cmdBlock, "{relfiles}", strings.Join(relDOS, " "))
+			}
+			fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, cmdBlock)
 			expected = append(expected, expectedArc{
 				subDir:    subDir,
 				outFile:   outName,
-				variant:   "dos-" + v.tag,
+				source:    "gen-dosbox",
+				variant:   "dos-" + nv.tag,
 				profile:   pn,
-				matchMode: sp.matchMode,
+				matchMode: matchMode,
 			})
+		}
+
+		for _, v := range sp.variants {
+			for _, pn := range profList {
+				// For secondary variants, pack 3 representative profiles (ascii, highly_comp, multi_flat) to stay fast
+				if v.tag != sp.variants[0].tag && pn != "ascii_text" && pn != "highly_compressible" && pn != "multi_flat" {
+					continue
+				}
+				// Keep slow emulated DOS compressors fast on large payloads (DOSBox emulated CPU!)
+				if (sp.fmtID == "acb" || sp.fmtID == "amg" || sp.fmtID == "arh" || sp.fmtID == "rkv" || sp.fmtID == "eri" || sp.fmtID == "arhangel" || sp.fmtID == "hap" || sp.fmtID == "ha" || sp.fmtID == "sky") &&
+					(pn == "highly_compressible" || pn == "binary_structured") {
+					continue
+				}
+
+				jobIdx++
+				subName := fmt.Sprintf("J%02d", jobIdx)
+				subDir := filepath.Join(workDir, subName)
+				prof := profiles[pn]
+				if _, err := prof.WriteToDir(subDir); err != nil {
+					continue
+				}
+				outName := fmt.Sprintf("OUT.%s", strings.ToUpper(sp.ext))
+				inArg := "*.*"
+				if len(prof.Files) == 1 {
+					inArg = filepath.Base(prof.Files[0].RelPath)
+				} else if sp.fmtID == "jar" {
+					names := make([]string, len(prof.Files))
+					for i, pf := range prof.Files {
+						names[i] = filepath.Base(pf.RelPath)
+					}
+					inArg = strings.Join(names, " ")
+				}
+				// SQZ appends .SQZ automatically when given base name
+				outArg := outName
+				if sp.fmtID == "sqz" {
+					outArg = "OUT"
+				}
+				line := strings.ReplaceAll(v.cmdTemplate, "{out}", outArg)
+				line = strings.ReplaceAll(line, "{in}", inArg)
+
+				fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, line)
+				expected = append(expected, expectedArc{
+					subDir:    subDir,
+					outFile:   outName,
+					source:    "gen-dosbox",
+					variant:   "dos-" + v.tag,
+					profile:   pn,
+					matchMode: sp.matchMode,
+				})
+			}
 		}
 	}
 	bat.WriteString("exit\r\n")
@@ -462,7 +588,7 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 			continue
 		}
 		origName := ""
-		if sp.headerless {
+		if sp.headerless && exp.source != "gen-dosbox-sfx" {
 			origName = "payload." + sp.ext
 		}
 		res.items = append(res.items, struct {
@@ -473,11 +599,11 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 			entry: ManifestEntry{
 				ExpectedKind:   "native",
 				ExpectedFormat: sp.fmtID,
-				Source:         "gen-dosbox",
+				Source:         exp.source,
 				Variant:        exp.variant,
 				PayloadProfile: exp.profile,
 				OriginalName:   origName,
-				Headerless:     sp.headerless,
+				Headerless:     sp.headerless && exp.source != "gen-dosbox-sfx",
 				MatchMode:      exp.matchMode,
 				ExpectedFiles:  profiles[exp.profile].ExpectedMap(),
 			},

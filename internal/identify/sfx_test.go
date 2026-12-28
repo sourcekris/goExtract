@@ -96,11 +96,66 @@ func buildALZStore(name string, payload []byte) []byte {
 	return out.Bytes()
 }
 
+func buildSQXStore(name string, payload []byte) []byte {
+	sqxCRC16 := func(parts ...[]byte) uint16 {
+		var c uint32
+		for _, p := range parts {
+			c = crc32.Update(c, crc32.IEEETable, p)
+		}
+		return uint16((^c) & 0xFFFF)
+	}
+	var out bytes.Buffer
+	// 25-byte SQX main header: crc16(2), 'R'(1), flags(2), size=25(2), "-sqx-"(5), ver(1), reserved(12)
+	var mainHdr [25]byte
+	mainHdr[2] = 'R'
+	binary.LittleEndian.PutUint16(mainHdr[5:7], 25)
+	copy(mainHdr[7:12], "-sqx-")
+	mainHdr[12] = 20
+	binary.LittleEndian.PutUint16(mainHdr[0:2], sqxCRC16(mainHdr[2:]))
+	out.Write(mainHdr[:])
+
+	// File record ('D') with Store method (0)
+	var body bytes.Buffer
+	body.Write([]byte{0, 0, 0, 0, 20, 0}) // filter, res, exVer=20, method=0
+	var u32 [4]byte
+	binary.LittleEndian.PutUint32(u32[:], crc32.Update(0, crc32.IEEETable, payload))
+	body.Write(u32[:])
+	binary.LittleEndian.PutUint32(u32[:], 0x20) // attr
+	body.Write(u32[:])
+	binary.LittleEndian.PutUint32(u32[:], 0x28416000) // ts
+	body.Write(u32[:])
+	binary.LittleEndian.PutUint32(u32[:], uint32(len(payload))) // packed
+	body.Write(u32[:])
+	binary.LittleEndian.PutUint32(u32[:], uint32(len(payload))) // unpacked
+	body.Write(u32[:])
+	var u16 [2]byte
+	binary.LittleEndian.PutUint16(u16[:], uint16(len(name)))
+	body.Write(u16[:])
+	body.WriteString(name)
+
+	var stub [7]byte
+	stub[2] = 'D'
+	binary.LittleEndian.PutUint16(stub[5:7], uint16(7+body.Len()))
+	binary.LittleEndian.PutUint16(stub[0:2], sqxCRC16(stub[2:], body.Bytes()))
+	out.Write(stub[:])
+	out.Write(body.Bytes())
+	out.Write(payload)
+
+	// End record ('X')
+	var endStub [7]byte
+	endStub[2] = 'X'
+	binary.LittleEndian.PutUint16(endStub[5:7], 7)
+	binary.LittleEndian.PutUint16(endStub[0:2], sqxCRC16(endStub[2:]))
+	out.Write(endStub[:])
+	return out.Bytes()
+}
+
 func TestSFXScannerAllStubTypes(t *testing.T) {
 	lhaArc := buildLHA0Store("-lh0-", "HELLO.TXT", []byte("hello from sfx"))
 	lzsArc := buildLHA0Store("-lz4-", "LARC.TXT", []byte("larc sfx body"))
 	pmaArc := buildLHA0Store("-pm0-", "PMARC.TXT", []byte("pmarc sfx body"))
 	alzArc := buildALZStore("ALZ.TXT", []byte("alz sfx body"))
+	sqxArc := buildSQXStore("SQX.TXT", []byte("sqx sfx body"))
 
 	// 1. Win32 PE with decoy "-lhd-" in .rdata AND 512B "DECLHA3" config block before LHA payload.
 	peDecoy := append([]byte("decoy string -lhd- and -lh5- in rdata"), make([]byte, 128)...)
@@ -108,6 +163,10 @@ func TestSFXScannerAllStubTypes(t *testing.T) {
 	cfgBlock := make([]byte, 512)
 	copy(cfgBlock, "DECLHA3\x00")
 	peSFX := append(append(append([]byte(nil), peStub...), cfgBlock...), lhaArc...)
+
+	// 1b. Win32 PE SQX SFX with 3 KiB post-section stub config block (matches real sqc.exe layout).
+	sqxCfg := make([]byte, 3462)
+	peSQXSFX := append(append(append([]byte(nil), peStub...), sqxCfg...), sqxArc...)
 
 	// 2. Win16 NE SFX
 	neSFX := append(buildMinimalNE(make([]byte, 256)), lhaArc...)
@@ -152,6 +211,7 @@ func TestSFXScannerAllStubTypes(t *testing.T) {
 		wantBytes string
 	}{
 		{"Win32_PE_ConfigHeader_Decoy", peSFX, "lhark", "HELLO.TXT", "hello from sfx"},
+		{"Win32_PE_SQX_ConfigHeader", peSQXSFX, "sqx", "SQX.TXT", "sqx sfx body"},
 		{"Win16_NE", neSFX, "lhark", "HELLO.TXT", "hello from sfx"},
 		{"DOS_COM_LZS", comSFX, "lzs", "LARC.TXT", "larc sfx body"},
 		{"PMarc_COM_PMS", pmsSFX, "pma", "PMARC.TXT", "pmarc sfx body"},
@@ -217,7 +277,24 @@ func TestSFXScannerSystemPackagesAndNoFalsePositives(t *testing.T) {
 		t.Fatalf("plain PE with decoy magics falsely matched %+v, want KindUnknown", m)
 	}
 
-	// 3. Negative test: non-executable random/text data containing a valid LHA archive at offset 128
+	// 3. Negative test: DOS MZ executable with 0x1A CP/M EOF padding overlay (like LZWCOM.EXE)
+	// must NOT false-positive as idarc PAK/ARC.
+	dosPad := make([]byte, 512+112)
+	dosPad[0], dosPad[1] = 'M', 'Z'
+	binary.LittleEndian.PutUint16(dosPad[2:4], 0) // lastPageSize = 0
+	binary.LittleEndian.PutUint16(dosPad[4:6], 1) // 1 page = 512B
+	for i := 512; i < len(dosPad); i++ {
+		dosPad[i] = 0x1A
+	}
+	m, err = identify.Identify(bytes.NewReader(dosPad), int64(len(dosPad)), "tool.exe", "")
+	if err != nil {
+		t.Fatalf("Identify(dosPad) error: %v", err)
+	}
+	if m.Kind != identify.KindUnknown {
+		t.Fatalf("DOS MZ with 0x1A padding overlay falsely matched %+v, want KindUnknown", m)
+	}
+
+	// 4. Negative test: non-executable random/text data containing a valid LHA archive at offset 128
 	// must NOT trigger SFX scanning.
 	nonExec := append(bytes.Repeat([]byte("PLAIN TEXT "), 12), buildLHA0Store("-lh0-", "A.TXT", []byte("abc"))...)
 	m, err = identify.Identify(bytes.NewReader(nonExec), int64(len(nonExec)), "notes.txt", "")

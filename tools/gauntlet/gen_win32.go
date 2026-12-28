@@ -292,10 +292,166 @@ func runGenWin32(corpusDir, uniDir string) error {
 		}
 	}
 
+	if err := addWin32SFXArchives(cs, profiles, exes, stageRoot); err != nil {
+		return err
+	}
+
 	if err := cs.Save(); err != nil {
 		return err
 	}
 	fmt.Printf("gen-win32 complete: +%d ground-truth Win32 archives (total corpus: %d)\n", added, len(cs.Entries()))
+	return nil
+}
+
+func runGenWin32SFX(corpusDir, uniDir string) error {
+	cs, err := OpenCorpusStore(corpusDir)
+	if err != nil {
+		return err
+	}
+	profiles := BuildPayloadProfiles()
+	toolsRoot := filepath.Join(corpusDir, "work", "tools", "win32")
+	stageRoot := filepath.Join(corpusDir, "work", "win32_sfx_stage")
+	_ = os.RemoveAll(stageRoot)
+	if err := os.MkdirAll(stageRoot, 0o755); err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageRoot)
+
+	type win32ToolSpec struct {
+		fmtID   string
+		zipRel  string
+		exeName string
+	}
+	toolSpecs := map[string]win32ToolSpec{
+		"lza": {"lza", `win32\lza\lza101.zip`, "LZA32.EXE"},
+		"sqx": {"sqx", `win32\sqx\sc16.zip`, "sqc.exe"},
+		"uha": {"uha", `win32\uha\uharc06b.zip`, "UHARC.EXE"},
+	}
+	exes := make(map[string]string)
+	for k, sp := range toolSpecs {
+		zp := filepath.Join(uniDir, "toolsdist", sp.zipRel)
+		p, err := extractToolZip(zp, filepath.Join(toolsRoot, k), sp.exeName)
+		if err != nil {
+			fmt.Printf("  [win32-sfx] skip %s: %v\n", k, err)
+			continue
+		}
+		exes[k] = p
+	}
+	if err := addWin32SFXArchives(cs, profiles, exes, stageRoot); err != nil {
+		return err
+	}
+	return cs.Save()
+}
+
+func addWin32SFXArchives(cs *CorpusStore, profiles map[string]PayloadProfile, exes map[string]string, stageRoot string) error {
+	added := 0
+	packSFX := func(fmtID, variant, profile, matchMode, outName string, fn func(dir string) error) {
+		dir := filepath.Join(stageRoot, fmt.Sprintf("sfx_%s_%s_%s", fmtID, variant, profile))
+		_ = os.RemoveAll(dir)
+		_ = os.MkdirAll(dir, 0o755)
+		defer os.RemoveAll(dir)
+
+		prof := profiles[profile]
+		if _, err := prof.WriteToDir(dir); err != nil {
+			return
+		}
+		if err := fn(dir); err != nil {
+			return
+		}
+		data, err := os.ReadFile(filepath.Join(dir, outName))
+		if err != nil || len(data) == 0 {
+			return
+		}
+		ok, err := cs.Add(data, ManifestEntry{
+			ExpectedKind:   "native",
+			ExpectedFormat: fmtID,
+			Source:         "gen-win32-sfx",
+			Variant:        variant,
+			PayloadProfile: profile,
+			MatchMode:      matchMode,
+			ExpectedFiles:  prof.ExpectedMap(),
+		})
+		if err == nil && ok {
+			added++
+		}
+	}
+
+	// 1. ChiefLZ (lza) — all 5 real SFX stubs (Win32 console/GUI PE, Win16 NE, DOS MZ, DOS DPMI)
+	if exe, ok := exes["lza"]; ok {
+		fmt.Println("  [win32-sfx] packing lza (5 SFX stubs)...")
+		toolDir := filepath.Dir(exe)
+		stubs := []struct {
+			tag      string
+			file     string
+			profiles []string
+		}{
+			{"stub32", "STUB32.EXE", []string{"ascii_text", "multi_flat", "multi_nested"}},
+			{"lzstub32", "LZSTUB32.EXE", []string{"ascii_text", "multi_flat"}},
+			{"lzstub16", "LZSTUB16.EXE", []string{"ascii_text", "multi_flat"}},
+			{"stubdos", "STUBDOS.EXE", []string{"ascii_text", "multi_flat"}},
+			{"stubdpmi", "STUBDPMI.EXE", []string{"ascii_text", "multi_flat"}},
+		}
+		for _, st := range stubs {
+			stubPath := filepath.Join(toolDir, st.file)
+			if _, err := os.Stat(stubPath); err != nil {
+				continue
+			}
+			for _, pn := range st.profiles {
+				matchMode := "basename"
+				if pn == "multi_nested" {
+					matchMode = "exact"
+				}
+				packSFX("lza", "sfx-"+st.tag, pn, matchMode, "out.exe", func(dir string) error {
+					if pn == "multi_nested" {
+						return runWin32Cmd(dir, 8*time.Second, exe, "out.exe", "*.*", "/SFX", stubPath, "/R")
+					}
+					inSpec := "*.*"
+					if len(profiles[pn].Files) == 1 {
+						inSpec = filepath.FromSlash(profiles[pn].Files[0].RelPath)
+					}
+					return runWin32Cmd(dir, 8*time.Second, exe, "out.exe", inSpec, "/SFX", stubPath)
+				})
+			}
+		}
+	}
+
+	// 2. SQX (sqc.exe a -m2 -sfx) — Win32 PE SFX with post-section config block
+	if exe, ok := exes["sqx"]; ok {
+		fmt.Println("  [win32-sfx] packing sqx...")
+		for _, pn := range []string{"ascii_text", "highly_compressible", "multi_flat", "multi_nested"} {
+			matchMode := "basename"
+			target := "*.*"
+			if pn == "multi_nested" {
+				matchMode = "exact"
+				target = "*"
+			}
+			packSFX("sqx", "sqc-sfx", pn, matchMode, "out.exe", func(dir string) error {
+				return runWin32Cmd(dir, 10*time.Second, exe, "a", "-m2", "-r", "-sfx", "-bp", dir, "out.exe", target)
+			})
+		}
+	}
+
+	// 3. UHARC (UHARC.EXE a -m2 -y+ -sfx) — Win32 PE SFX (UHARCSFX.EXE)
+	if exe, ok := exes["uha"]; ok {
+		fmt.Println("  [win32-sfx] packing uha...")
+		for _, pn := range []string{"ascii_text", "highly_compressible", "multi_flat", "multi_nested"} {
+			matchMode := "basename"
+			if pn == "multi_nested" {
+				matchMode = "exact"
+			}
+			packSFX("uha", "uharc-sfx", pn, matchMode, "out.exe", func(dir string) error {
+				args := []string{"a", "-m2", "-y+", "-sfx"}
+				if pn == "multi_nested" {
+					args = append(args, "-r+", "out.exe", "*")
+				} else {
+					args = append(args, "out.exe", "*.*")
+				}
+				return runWin32Cmd(dir, 10*time.Second, exe, args...)
+			})
+		}
+	}
+
+	fmt.Printf("  [win32-sfx] +%d real Win32 SFX archives\n", added)
 	return nil
 }
 

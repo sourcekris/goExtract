@@ -129,7 +129,7 @@ func detectViaIDArc(r io.ReaderAt, size int64, filePath string, offset int64) (i
 	if res.Type == idarc.ACB && !strings.EqualFold(filepath.Ext(filePath), ".acb") {
 		return idarc.Invalid, "", false
 	}
-	if res.Type == idarc.ARC && !looksLikeValidARC(buf) {
+	if (res.Type == idarc.ARC || res.Type == idarc.PAK) && !looksLikeValidARC(buf) {
 		return idarc.Invalid, "", false
 	}
 	// Ignore non-archive image/media types that idarc historically reported.
@@ -149,7 +149,7 @@ func looksLikeValidARC(buf []byte) bool {
 		return false
 	}
 	method := buf[1]
-	if method < 1 || method > 9 {
+	if method < 1 || method > 11 {
 		return false
 	}
 	// Bytes 2..14 contain a null-terminated DOS 8.3 filename; at least first byte printable ASCII.

@@ -120,3 +120,24 @@ func TestGSARCPackedAndPAKPathTrailerAndDistilledAndCrushed(t *testing.T) {
 		t.Fatalf("DIST.TXT = %q, want ZZ", string(sink.Files["DIST.TXT"]))
 	}
 }
+
+func TestGSARCDistill11SpacePreHistory(t *testing.T) {
+	// Verify PAK Method 11 Distill initializes its 8 KiB ring buffer with ASCII space (0x20),
+	// matching NoGate PAK 2.51 when a match references bytes before offset 0.
+	// Build a 2-node tree: bit 0 -> match len 3 (sym 0x101 = 257), bit 1 -> EOF (sym 256).
+	// Offset sym 0 = 3 bits 0b000, extraLen = 0 (pos=0 < 4) => dist = 1 => reads 3 spaces from pre-history.
+	// node[0] = 2 + 257 = 259 = 0b100000011 (9 bits, bits 0..8)
+	// node[1] = 2 + 256 = 258 = 0b100000010 (9 bits, bits 9..17)
+	// stream: 0 (match len 3), 0,0,0 (offSym 0 => dist 1), 1 (EOF) = 5 bits (bits 18..22)
+	// bits 0..7:   00000011 = 0x03
+	// bits 8..15:  00000101 (bit8=1, bits9..15 = 0,1,0,0,0,0,0 -> 0b00000101 = 0x05)
+	// bits 16..23: bit16=0, bit17=1, bit18..21=0, bit22=1 -> 0b01000010 = 0x42
+	packed := []byte{0x02, 0x00, 0x09, 0x03, 0x05, 0x42}
+	got, err := gsarc.DecodeARCMethod(11, bytes.NewReader(packed), 3)
+	if err != nil {
+		t.Fatalf("DecodeARCMethod(11) error: %v", err)
+	}
+	if string(got) != "   " {
+		t.Fatalf("Distill-11 pre-history = %q, want 3 spaces", string(got))
+	}
+}

@@ -230,7 +230,7 @@ type sfxNativeRule struct {
 // Every hit is strictly validated via Format.Probe requiring ConfidenceExact.
 var sfxNativeRules = []sfxNativeRule{
 	{fmtID: "ace", pattern: []byte("**ACE**"), delta: 7},
-	{fmtID: "sqx", pattern: []byte("-sqx-"), delta: 2},
+	{fmtID: "sqx", pattern: []byte("-sqx-"), delta: 7},
 	{fmtID: "sqz", pattern: []byte("HLSQZ"), delta: 0},
 	{fmtID: "imp", pattern: []byte("IMP\n"), delta: 0},
 	{fmtID: "uha", pattern: []byte("UHA\x06"), delta: 0},

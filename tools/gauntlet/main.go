@@ -61,6 +61,13 @@ func main() {
 		if err := runGenDOSBox(absCorpus, *uniDir, *dosboxPath); err != nil {
 			fatal(err)
 		}
+	case "gen-sfx":
+		if err := runGenWin32SFX(absCorpus, *uniDir); err != nil {
+			fatal(err)
+		}
+		if err := runGenDOSBoxSFX(absCorpus, *uniDir, *dosboxPath); err != nil {
+			fatal(err)
+		}
 	case "gen-wsl":
 		if err := runGenWSL(absCorpus); err != nil {
 			fatal(err)
@@ -85,7 +92,7 @@ func main() {
 
 func usage() {
 	fmt.Println("Usage: go run ./tools/gauntlet <command> [flags]")
-	fmt.Println("Commands: harvest, negatives, gen-native, gen-win32, gen-dosbox, gen-wsl, fetch-wild, run, stats")
+	fmt.Println("Commands: harvest, negatives, gen-native, gen-win32, gen-dosbox, gen-sfx, gen-wsl, fetch-wild, run, stats")
 }
 
 func fatal(err error) {
@@ -101,11 +108,17 @@ func printStats(corpusDir string) error {
 	bySrc := make(map[string]int)
 	byFmt := make(map[string]int)
 	byFmtNested := make(map[string]int)
+	byFmtSFX := make(map[string]int)
 	nestedTotal := 0
+	sfxTotal := 0
 	for _, e := range cs.Entries() {
 		bySrc[e.Source]++
 		if e.ExpectedKind == "native" {
 			byFmt[e.ExpectedFormat]++
+			if strings.HasSuffix(e.Source, "-sfx") {
+				byFmtSFX[e.ExpectedFormat]++
+				sfxTotal++
+			}
 			if e.MatchMode == "exact" || e.MatchMode == "suffix" {
 				for k := range e.ExpectedFiles {
 					if strings.Contains(k, "/") {
@@ -126,7 +139,7 @@ func printStats(corpusDir string) error {
 	for _, s := range srcs {
 		fmt.Printf("  %-22s %d\n", s, bySrc[s])
 	}
-	var covered, missing, nestedCovered []string
+	var covered, missing, nestedCovered, sfxCovered []string
 	for _, f := range format.All() {
 		if byFmt[f.ID()] > 0 {
 			covered = append(covered, f.ID())
@@ -136,9 +149,13 @@ func printStats(corpusDir string) error {
 		if byFmtNested[f.ID()] > 0 {
 			nestedCovered = append(nestedCovered, f.ID())
 		}
+		if byFmtSFX[f.ID()] > 0 {
+			sfxCovered = append(sfxCovered, f.ID())
+		}
 	}
 	fmt.Printf("\nNative format coverage: %d / %d\n", len(covered), len(format.All()))
 	fmt.Printf("Subdirectory-verified formats: %d (%d nested archives with exact/suffix path+SHA-256 verification)\n", len(nestedCovered), nestedTotal)
+	fmt.Printf("Real-tool SFX-verified formats: %d (%d SFX archives with exact/basename SHA-256 verification)\n", len(sfxCovered), sfxTotal)
 	if len(missing) > 0 {
 		fmt.Printf("Missing formats (%d): %v\n", len(missing), missing)
 	}

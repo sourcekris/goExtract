@@ -81,3 +81,21 @@ func TestSKYCorruptionAndTruncation(t *testing.T) {
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
 	}
 }
+
+func TestSKYSFXTrailingOffsetTrailer(t *testing.T) {
+	f := &Format{}
+	gData := testutil.DecodeGzipBase64(t, skyGoldenB64)
+	// SKY -je appends a 4-byte LE uint32 stub offset trailer at EOF.
+	withTrailer := append(append([]byte(nil), gData...), 0x32, 0x45, 0x00, 0x00)
+	r := bytes.NewReader(withTrailer)
+	if pr := f.Probe(r, int64(len(withTrailer))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(with 4B SFX trailer) = %+v, want Exact", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(withTrailer)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(with 4B SFX trailer) error: %v", err)
+	}
+	if string(sink.Files["0"]) != "SKY" {
+		t.Fatalf("golden '0' = %q, want SKY", string(sink.Files["0"]))
+	}
+}
