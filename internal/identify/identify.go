@@ -30,6 +30,7 @@ type Match struct {
 	Confidence format.Confidence `json:"confidence"`
 	Source     string            `json:"source,omitempty"`
 	DataOffset int64             `json:"data_offset,omitempty"`
+	Inner      *Match            `json:"inner,omitempty"`
 }
 
 // Identify inspects an archive stream using a multi-stage, content-first pipeline:
@@ -114,14 +115,18 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 			}
 		}
 		if best.Kind == KindNative && best.Confidence >= format.ConfidenceExact {
+			best.Inner = detectInnerLayer(r, size, best, 0)
 			return best, nil
 		}
 	}
 	if best.Kind == KindNative {
+		best.Inner = detectInnerLayer(r, size, best, 0)
 		return best, nil
 	}
 
-	// Stage 2: Common system-package formats (content-first, no extension required).
+	// Stage 2: Common system-package formats (content-first, no extension required),
+	// including head magics and structural/deep-offset/EOF signatures (V7 TAR,
+	// ISO 9660, UDF, DMG, VHD, SquashFS, WIM, XAR, and preamble-prefixed ZIP).
 	for _, off := range offsets {
 		subSize := size - off
 		if subSize <= 0 {
@@ -129,14 +134,28 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 		}
 		sr := io.NewSectionReader(r, off, subSize)
 		if id, name, ok := detectCommonSystem(sr, subSize); ok {
-			return Match{
+			m := Match{
 				Kind:       KindSystemPackage,
 				ID:         id,
 				Name:       name,
 				Confidence: format.ConfidenceExact,
 				Source:     "system-magic",
 				DataOffset: off,
-			}, nil
+			}
+			m.Inner = detectInnerLayer(r, size, m, 0)
+			return m, nil
+		}
+		if id, name, src, ok := detectStructuralSystem(sr, subSize); ok {
+			m := Match{
+				Kind:       KindSystemPackage,
+				ID:         id,
+				Name:       name,
+				Confidence: format.ConfidenceExact,
+				Source:     src,
+				DataOffset: off,
+			}
+			m.Inner = detectInnerLayer(r, size, m, 0)
+			return m, nil
 		}
 	}
 

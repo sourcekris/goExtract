@@ -16,7 +16,7 @@ import (
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
-var version = "0.5.1"
+var version = "0.5.2"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -405,11 +405,15 @@ func cmdIdentify(args []string, stdout, stderr io.Writer) int {
 				if m.DataOffset > 0 {
 					sfx = fmt.Sprintf(", sfx offset=%d", m.DataOffset)
 				}
-				fmt.Fprintf(stdout, "%s: %s (id=%s%s, confidence=%s, via=%s%s)\n",
-					p, m.Name, m.ID, variant, m.Confidence, m.Source, sfx)
+				inner := ""
+				if m.Inner != nil {
+					inner = " -> " + m.Inner.ChainNames()
+				}
+				fmt.Fprintf(stdout, "%s: %s (id=%s%s, confidence=%s, via=%s%s)%s\n",
+					p, m.Name, m.ID, variant, m.Confidence, m.Source, sfx, inner)
 			case identify.KindSystemPackage:
 				fmt.Fprintf(stdout, "%s: %s — unsupported common system package format (via=%s)\n",
-					p, m.Name, m.Source)
+					p, m.ChainNames(), m.Source)
 			case identify.KindUnsupportedLegacy:
 				fmt.Fprintf(stdout, "%s: %s — native extractor not yet implemented (via=%s)\n",
 					p, m.Name, m.Source)
