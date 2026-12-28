@@ -50,6 +50,7 @@ func (f *Format) Headerless() bool     { return false }
 
 type impMember struct {
 	name         string
+	isDir        bool
 	streamBase   int64
 	streamOffset int64
 	origSize     int64
@@ -156,22 +157,26 @@ func parseIMP(r io.ReaderAt, size int64) (*parsedIMP, error) {
 		}
 
 		streamBase := int64(binary.LittleEndian.Uint32(rec[4:8]))
+		dosAttr := binary.LittleEndian.Uint16(rec[8:10])
 		streamOff := int64(binary.LittleEndian.Uint32(rec[0x0C:0x10]))
 		origSize := int64(binary.LittleEndian.Uint32(rec[0x10:0x14]))
 		fileCRC := binary.LittleEndian.Uint32(rec[0x14:0x18])
 		attr := rec[0x0B]
 		dosTime := binary.LittleEndian.Uint16(rec[0x20:0x22])
 		dosDate := binary.LittleEndian.Uint16(rec[0x22:0x24])
+		isDir := (attr&0x01) != 0 || (dosAttr&0x10) != 0
 
-		if streamBase < impHeaderSize || streamBase+6 > size {
-			return nil, errors.New("imp: solid stream offset out of bounds")
-		}
-		var stag [6]byte
-		if _, err := r.ReadAt(stag[:], streamBase); err != nil {
-			return nil, err
-		}
-		if stag[0] != 'I' || stag[1] != 'M' || stag[2] != 'P' {
-			return nil, fmt.Errorf("imp: invalid solid stream signature at offset %d", streamBase)
+		if !isDir && !(origSize == 0 && streamBase == 0) {
+			if streamBase < impHeaderSize || streamBase+6 > size {
+				return nil, errors.New("imp: solid stream offset out of bounds")
+			}
+			var stag [6]byte
+			if _, err := r.ReadAt(stag[:], streamBase); err != nil {
+				return nil, err
+			}
+			if stag[0] != 'I' || stag[1] != 'M' || stag[2] != 'P' {
+				return nil, fmt.Errorf("imp: invalid solid stream signature at offset %d", streamBase)
+			}
 		}
 		if origSize < 0 || origSize > impMaxDecoded {
 			return nil, fmt.Errorf("imp: invalid member size %d", origSize)
@@ -193,6 +198,7 @@ func parseIMP(r io.ReaderAt, size int64) (*parsedIMP, error) {
 
 		members = append(members, impMember{
 			name:         name,
+			isDir:        isDir,
 			streamBase:   streamBase,
 			streamOffset: streamOff,
 			origSize:     origSize,
@@ -244,6 +250,14 @@ func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]
 	}
 	out := make([]format.Entry, 0, len(arc.members))
 	for _, m := range arc.members {
+		if m.isDir {
+			out = append(out, format.Entry{
+				Name:    m.name,
+				IsDir:   true,
+				ModTime: m.modTime,
+			})
+			continue
+		}
 		out = append(out, format.Entry{
 			Name:           m.name,
 			Size:           m.origSize,
@@ -266,10 +280,38 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		return nil
 	}
 
-	// Group members by solid stream base so each solid stream is decoded once.
+	// Emit directory entries and streamless empty files first; group regular
+	// members by solid stream base so each solid stream is decoded once.
 	groups := make(map[int64][]impMember)
 	var bases []int64
 	for _, m := range arc.members {
+		if m.isDir {
+			if err := sink.WriteEntry(format.Entry{
+				Name:    m.name,
+				IsDir:   true,
+				ModTime: m.modTime,
+			}, nil); err != nil {
+				return err
+			}
+			continue
+		}
+		if m.origSize == 0 && m.streamBase == 0 {
+			if gotCRC := crc32.ChecksumIEEE(nil); gotCRC != m.crc32 {
+				return fmt.Errorf("imp: %s CRC-32 mismatch: got 0x%08X, want 0x%08X", m.name, gotCRC, m.crc32)
+			}
+			if err := sink.WriteEntry(format.Entry{
+				Name:           m.name,
+				Size:           0,
+				CompressedSize: 0,
+				ModTime:        m.modTime,
+				Method:         "IMP",
+				CRC:            m.crc32,
+				HasCRC:         true,
+			}, bytes.NewReader(nil)); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, ok := groups[m.streamBase]; !ok {
 			bases = append(bases, m.streamBase)
 		}

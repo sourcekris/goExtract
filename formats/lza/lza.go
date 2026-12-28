@@ -50,6 +50,7 @@ func (f *Format) Headerless() bool     { return false }
 
 type lzaMember struct {
 	name     string
+	isDir    bool
 	compSize uint32
 	origSize uint32
 	modTime  time.Time
@@ -177,11 +178,12 @@ func parseV2(r io.ReaderAt, size int64) (*parsedLZA, error) {
 		}
 		members = append(members, lzaMember{
 			name:     fullName,
+			isDir:    e[0] != 0,
 			compSize: packed,
 			origSize: unpacked,
 			modTime:  archtime.FromDOSParts(dosDate, dosTime),
 			crc32:    wantCRC,
-			hasCRC:   true,
+			hasCRC:   e[0] == 0,
 			method:   meth,
 			dataOff:  dataOff,
 		})
@@ -341,6 +343,14 @@ func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]
 	}
 	out := make([]format.Entry, 0, len(arc.members))
 	for _, m := range arc.members {
+		if m.isDir {
+			out = append(out, format.Entry{
+				Name:    m.name,
+				IsDir:   true,
+				ModTime: m.modTime,
+			})
+			continue
+		}
 		out = append(out, format.Entry{
 			Name:           m.name,
 			Size:           int64(m.origSize),
@@ -360,6 +370,16 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		return err
 	}
 	for _, m := range arc.members {
+		if m.isDir {
+			if err := sink.WriteEntry(format.Entry{
+				Name:    m.name,
+				IsDir:   true,
+				ModTime: m.modTime,
+			}, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		payload := make([]byte, m.compSize)
 		if m.compSize > 0 {
 			if _, err := r.ReadAt(payload, m.dataOff); err != nil {

@@ -3,7 +3,9 @@ package lim
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
@@ -83,5 +85,66 @@ func TestLIMCorruptionAndTruncation(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestLIMFileRecordDirectoryAttr(t *testing.T) {
+	f := &Format{}
+	var arc bytes.Buffer
+	// 8-byte archive header: "LM\x1a" + hdrLen(8) + ver(0x12) + 2 reserved
+	arc.Write([]byte{'L', 'M', 0x1A, 8, 0, 0x12, 0, 0})
+
+	// 1. limSigFile record for directory "SUBA" with DOS dir attr 0x0010 (like LIMIT a -r -s)
+	dirFileRec := make([]byte, 25+len("SUBA")+1)
+	binary.LittleEndian.PutUint16(dirFileRec[0:2], limSigFile)
+	binary.LittleEndian.PutUint16(dirFileRec[2:4], uint16(len(dirFileRec)))
+	binary.LittleEndian.PutUint16(dirFileRec[10:12], 0x0010) // DOS directory attr
+	copy(dirFileRec[25:], "SUBA")
+	arc.Write(dirFileRec)
+
+	// 2. limSigDir record switching into "SUBA"
+	dirRec := make([]byte, 4+len("SUBA")+1)
+	binary.LittleEndian.PutUint16(dirRec[0:2], limSigDir)
+	binary.LittleEndian.PutUint16(dirRec[2:4], uint16(len(dirRec)))
+	copy(dirRec[4:], "SUBA")
+	arc.Write(dirRec)
+
+	// 3. limSigFile stored file "ALPHA.TXT" inside SUBA
+	payload := []byte("limit nested payload")
+	fileRec := make([]byte, 25+len("ALPHA.TXT")+1)
+	binary.LittleEndian.PutUint16(fileRec[0:2], limSigFile)
+	binary.LittleEndian.PutUint16(fileRec[2:4], uint16(len(fileRec)))
+	binary.LittleEndian.PutUint16(fileRec[10:12], 0x0020)
+	fileRec[12] = limMethodStore
+	binary.LittleEndian.PutUint32(fileRec[13:17], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(fileRec[17:21], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(fileRec[21:25], crc32.ChecksumIEEE(payload))
+	copy(fileRec[25:], "ALPHA.TXT")
+	arc.Write(fileRec)
+	arc.Write(payload)
+
+	// 4. EOF record
+	arc.Write([]byte{byte(limSigEOF & 0xFF), byte(limSigEOF >> 8), 5, 0, 0})
+
+	data := arc.Bytes()
+	r := bytes.NewReader(data)
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	dirSeen := false
+	for _, e := range sink.Order {
+		if e.Name == "SUBA" {
+			if !e.IsDir {
+				t.Fatalf("SUBA must not be extracted as a regular file")
+			}
+			dirSeen = true
+		}
+	}
+	if !dirSeen {
+		t.Fatalf("missing directory SUBA")
+	}
+	if string(sink.Files["SUBA/ALPHA.TXT"]) != string(payload) {
+		t.Fatalf("SUBA/ALPHA.TXT = %q, want %q", sink.Files["SUBA/ALPHA.TXT"], payload)
 	}
 }

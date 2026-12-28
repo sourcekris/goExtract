@@ -192,6 +192,30 @@ func parseZET(r io.ReaderAt, size int64) (*parsedZET, error) {
 		version: binary.LittleEndian.Uint16(hdr[10:12]),
 	}
 
+	parseDirChunk := func(chdr []byte) string {
+		if len(chdr) <= 10 {
+			return ""
+		}
+		raw := chdr[10:]
+		if nul := bytes.IndexByte(raw, 0); nul >= 0 {
+			raw = raw[:nul]
+		}
+		d := strings.TrimSpace(string(raw))
+		if len(d) >= 2 && d[1] == ':' {
+			d = d[2:]
+		}
+		d = strings.ReplaceAll(d, "\\", "/")
+		return strings.Trim(d, "/")
+	}
+
+	curDir := ""
+	applyDir := func(name string) string {
+		if curDir != "" && !strings.Contains(name, "/") {
+			return curDir + "/" + name
+		}
+		return name
+	}
+
 	sawEOF := false
 	for off < size {
 		typ, hdr, nextOff, err := readChunk(off)
@@ -202,7 +226,9 @@ func parseZET(r io.ReaderAt, size int64) (*parsedZET, error) {
 
 		switch typ {
 		case zetTypeVolume:
-			// Volume/directory marker; continue.
+			// Directory marker (0xE0) sets the current directory context for
+			// subsequent file entries (both standalone and solid-group members).
+			curDir = parseDirChunk(hdr)
 
 		case zetTypeEOF:
 			sawEOF = true
@@ -258,19 +284,24 @@ func parseZET(r io.ReaderAt, size int64) (*parsedZET, error) {
 			}
 
 			var solidOff int64
-			for i := 0; i < fileCount; i++ {
+			for i := 0; i < fileCount; {
 				ftyp, fhdr, fNext, err := readChunk(off)
 				if err != nil {
 					return nil, err
 				}
+				off = fNext
+				if ftyp == zetTypeVolume {
+					curDir = parseDirChunk(fhdr)
+					continue
+				}
 				if ftyp != zetTypeFile {
 					return nil, fmt.Errorf("zet: expected file chunk 0xE2 in solid group, got 0x%02X", ftyp)
 				}
-				off = fNext
 				fe, _, err := parseFileChunk(fhdr)
 				if err != nil {
 					return nil, err
 				}
+				fe.name = applyDir(fe.name)
 				fe.groupIdx = grpIdx
 				fe.groupOff = solidOff
 				fe.methodStr = methodStr
@@ -279,6 +310,7 @@ func parseZET(r io.ReaderAt, size int64) (*parsedZET, error) {
 				fIdx := len(arc.files)
 				arc.files = append(arc.files, fe)
 				grp.files = append(grp.files, fIdx)
+				i++
 			}
 			arc.groups = append(arc.groups, grp)
 
@@ -288,6 +320,7 @@ func parseZET(r io.ReaderAt, size int64) (*parsedZET, error) {
 			if err != nil {
 				return nil, err
 			}
+			fe.name = applyDir(fe.name)
 			grpIdx := len(arc.groups)
 			var grp zetGroup
 			for i := 0; i < int(blockCount); i++ {

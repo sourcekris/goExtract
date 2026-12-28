@@ -313,14 +313,40 @@ func BuildPayloadProfiles() map[string]PayloadProfile {
 		},
 	}
 
+	// 9. multi_nested_unique (3 files >= 2.5 KiB across 3 directory levels with unique
+	// 8.3 basenames — works for ACB which rejects tiny files and DWC/MDCD).
+	multiNestedUnique := PayloadProfile{
+		Name: "multi_nested_unique",
+		Files: []PayloadFile{
+			{RelPath: "README.TXT", Data: asciiText.Files[0].Data[:2560]},
+			{RelPath: "SUBA/ALPHA.TXT", Data: bytes.Repeat([]byte("Alpha unique nested payload line!\r\n"), 80)},
+			{RelPath: "SUBB/DEEP/BETA.TXT", Data: bytes.Repeat([]byte("Deep beta unique nested payload!\r\n"), 80)},
+		},
+	}
+
+	// 10. multi_nested_nonempty (same nested tree as multi_nested without 0-byte file,
+	// for archivers like HYPER 2.6 and RAX 1.02 that intentionally skip 0-byte inputs).
+	multiNestedNonEmpty := PayloadProfile{
+		Name: "multi_nested_nonempty",
+		Files: []PayloadFile{
+			{RelPath: "README.TXT", Data: asciiText.Files[0].Data[:4096]},
+			{RelPath: "SUBA/ALPHA.TXT", Data: bytes.Repeat([]byte("Alpha nested text payload!\n"), 120)},
+			{RelPath: "SUBA/RAND.BIN", Data: subRand},
+			{RelPath: "SUBB/DEEP/SAME.TXT", Data: []byte("Deep nested file with duplicate basename.\n")},
+			{RelPath: "SUBA/SAME.TXT", Data: []byte("Sibling nested file with same basename.\n")},
+		},
+	}
+
 	return map[string]PayloadProfile{
-		"empty":               empty,
-		"tiny":                tiny,
-		"ascii_text":          asciiText,
-		"highly_compressible": highlyComp,
-		"binary_structured":   binStruct,
-		"incompressible":      incomp,
-		"multi_nested":        multiNested,
-		"multi_flat":          multiFlat,
+		"empty":                 empty,
+		"tiny":                  tiny,
+		"ascii_text":            asciiText,
+		"highly_compressible":   highlyComp,
+		"binary_structured":     binStruct,
+		"incompressible":        incomp,
+		"multi_nested":          multiNested,
+		"multi_nested_nonempty": multiNestedNonEmpty,
+		"multi_nested_unique":   multiNestedUnique,
+		"multi_flat":            multiFlat,
 	}
 }

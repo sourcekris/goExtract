@@ -133,13 +133,15 @@ func parseArchive(r io.ReaderAt, size int64) ([]mdcdEntry, error) {
 			}
 			if pathLen > 0 {
 				pathStr := string(bytes.TrimRight(hdr[55:55+pathLen], "\x00"))
-				// Ignore paths that look like absolute or drive-prefixed paths.
-				if pathStr != "" && pathStr[0] != '\\' && pathStr[0] != '/' && !(len(pathStr) >= 2 && pathStr[1] == ':') {
-					pathStr = strings.ReplaceAll(pathStr, "\\", "/")
-					pathStr = strings.TrimRight(pathStr, "/")
-					if pathStr != "" {
-						fullName = pathStr + "/" + baseName
-					}
+				// MDCD.EXE stores full DOS paths like "E:\DIR\SUB\"; strip drive letter
+				// and leading/trailing slashes so relative subdirectories are preserved.
+				if len(pathStr) >= 2 && pathStr[1] == ':' {
+					pathStr = pathStr[2:]
+				}
+				pathStr = strings.ReplaceAll(pathStr, "\\", "/")
+				pathStr = strings.Trim(pathStr, "/")
+				if pathStr != "" {
+					fullName = pathStr + "/" + baseName
 				}
 			}
 		}

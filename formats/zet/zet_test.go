@@ -3,10 +3,13 @@ package zet
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -87,5 +90,77 @@ func TestZETCorruptionAndTruncation(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestZETDirectoryChunksAndSolidGroups(t *testing.T) {
+	f := &Format{}
+	makeChunk := func(typ byte, body []byte) []byte {
+		hdr := make([]byte, 6+len(body))
+		hdr[0], hdr[1], hdr[2], hdr[3] = 'O', 'Z', typ, byte(len(hdr))
+		copy(hdr[6:], body)
+		binary.LittleEndian.PutUint16(hdr[4:6], archiveutil.CRC16HoleIEEE(hdr, 4))
+		return hdr
+	}
+	makeFileHdr := func(name string, data []byte, blockCount uint16) []byte {
+		body := make([]byte, 22+len(name)+1)
+		binary.LittleEndian.PutUint32(body[0:4], uint32(len(data)))
+		binary.LittleEndian.PutUint16(body[4:6], blockCount)
+		binary.LittleEndian.PutUint32(body[6:10], crc32.ChecksumIEEE(data))
+		binary.LittleEndian.PutUint32(body[18:22], uint32(len(data)))
+		copy(body[22:], name)
+		return makeChunk(zetTypeFile, body)
+	}
+	makeDataHdr := func(n int) []byte {
+		body := make([]byte, 6)
+		body[0] = zetMethodStore
+		binary.LittleEndian.PutUint16(body[2:4], uint16(n))
+		binary.LittleEndian.PutUint16(body[4:6], uint16(n))
+		return makeChunk(zetTypeData, body)
+	}
+	makeDirChunk := func(dir string) []byte {
+		body := make([]byte, 4+len(dir)+2)
+		copy(body[4:], dir)
+		return makeChunk(zetTypeVolume, body)
+	}
+
+	var arc bytes.Buffer
+	// Archive header
+	ahBody := make([]byte, 12)
+	binary.LittleEndian.PutUint16(ahBody[4:6], 100)
+	arc.Write(makeChunk(zetTypeArchive, ahBody))
+	// Dir "SUBA\" + solid group with 2 files
+	p1 := []byte("alpha in suba")
+	p2 := []byte("same in suba")
+	arc.Write(makeDirChunk(`SUBA\`))
+	arc.Write(makeChunk(zetTypeSolid, []byte{2, 0}))
+	arc.Write(makeDataHdr(len(p1) + len(p2)))
+	arc.Write(p1)
+	arc.Write(p2)
+	arc.Write(makeFileHdr("ALPHA.TXT", p1, 0))
+	arc.Write(makeFileHdr("SAME.TXT", p2, 0))
+	// Dir "SUBB\DEEP\" + non-solid file
+	p3 := []byte("same in deep")
+	arc.Write(makeDirChunk(`SUBB\DEEP\`))
+	arc.Write(makeFileHdr("SAME.TXT", p3, 1))
+	arc.Write(makeDataHdr(len(p3)))
+	arc.Write(p3)
+	// EOF
+	arc.Write(makeChunk(zetTypeEOF, nil))
+
+	data := arc.Bytes()
+	r := bytes.NewReader(data)
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	if string(sink.Files["SUBA/ALPHA.TXT"]) != string(p1) {
+		t.Fatalf("SUBA/ALPHA.TXT = %q", sink.Files["SUBA/ALPHA.TXT"])
+	}
+	if string(sink.Files["SUBA/SAME.TXT"]) != string(p2) {
+		t.Fatalf("SUBA/SAME.TXT = %q", sink.Files["SUBA/SAME.TXT"])
+	}
+	if string(sink.Files["SUBB/DEEP/SAME.TXT"]) != string(p3) {
+		t.Fatalf("SUBB/DEEP/SAME.TXT = %q", sink.Files["SUBB/DEEP/SAME.TXT"])
 	}
 }

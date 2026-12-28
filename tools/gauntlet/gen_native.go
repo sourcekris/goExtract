@@ -5,10 +5,12 @@ import (
 	"compress/flate"
 	"compress/zlib"
 	"encoding/binary"
+	"encoding/hex"
 	"fmt"
 	"hash/adler32"
 	"hash/crc32"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf16"
 
@@ -140,9 +142,15 @@ func runGenNative(corpusDir string) error {
 		addEntry("macbinary", "II", pname, "exact", genMacBinary(f.RelPath, f.Data), p.Files)
 		addEntry("binhex", "4.0", pname, "exact", genBinHex(f.RelPath, f.Data), p.Files)
 	}
+	// Nested Classic Mac folders: Compact Pro & StuffIt
+	{
+		p := profiles["multi_nested"]
+		addEntry("cpt", "store-nested", "multi_nested", "exact", genCPTNestedStore(p.Files), p.Files)
+		addEntry("stuffit", "SIT-store-nested", "multi_nested", "exact", genStuffItNestedStore(p.Files), p.Files)
+	}
 
-	// 12. Apple II: NuFX (Store) & Binary II (single + multi)
-	for _, pname := range flatMultiProfiles {
+	// 12. Apple II: NuFX (Store) & Binary II (single + multi + nested)
+	for _, pname := range multiProfiles {
 		p := profiles[pname]
 		addEntry("nufx", "store", pname, "exact", genNuFXStore(p.Files), p.Files)
 		addEntry("binary2", "chained", pname, "exact", genBinary2(p.Files), p.Files)
@@ -161,12 +169,17 @@ func runGenNative(corpusDir string) error {
 		addEntry("c64arc", "v2-store", pname, "basename", genC64ARC(short, f.Data), expFile)
 	}
 
-	// 14. Acorn RISC OS: ArcFS & Spark
+	// 14. Acorn RISC OS: ArcFS & Spark (flat + nested subdirs)
 	for _, pname := range flatMultiProfiles {
 		p := profiles[pname]
 		exp := renameFlatMax10(p.Files)
 		addEntry("arcfs", "store", pname, "exact", genArcFSStore(exp), exp)
 		addEntry("spark", "store", pname, "exact", genSparkStore(exp), exp)
+	}
+	{
+		p := profiles["multi_nested"]
+		addEntry("arcfs", "store-nested", "multi_nested", "exact", genArcFSNestedStore(p.Files), p.Files)
+		addEntry("spark", "store-nested", "multi_nested", "exact", genSparkNestedStore(p.Files), p.Files)
 	}
 
 	// 15. Dzip (Store & Zlib, nested)
@@ -241,6 +254,17 @@ func runGenNative(corpusDir string) error {
 		addEntry("zpk2", fmt.Sprintf("%df", cnt), "dcl", "exact", genZPK2(files, dclSample), files)
 		addEntry("isz", fmt.Sprintf("%df", cnt), "dcl", "exact", genISZ(files, dclSample), files)
 	}
+	{
+		dclNested := []PayloadFile{
+			{RelPath: "README.TXT", Data: dclWant},
+			{RelPath: "SUBA/ALPHA.TXT", Data: dclWant},
+			{RelPath: "SUBA/SAME.TXT", Data: dclWant},
+			{RelPath: "SUBB/DEEP/SAME.TXT", Data: dclWant},
+		}
+		addEntry("pcshrink", "v2-nested", "dcl_nested", "exact", genPCShrinkV2(dclNested, dclSample), dclNested)
+		addEntry("isz", "nested", "dcl_nested", "exact", genISZNested(dclNested, dclSample), dclNested)
+		addEntry("cmz", "dcl-nested", "dcl_nested", "exact", genCMZNestedDCL(dclNested, dclSample), dclNested)
+	}
 
 	// 21. DIET (v1.44 & v1.02)
 	for _, pname := range []string{"empty", "tiny", "ascii_text", "incompressible"} {
@@ -251,7 +275,7 @@ func runGenNative(corpusDir string) error {
 	}
 
 	// 22. OS/2 PACK (IBM 12-bit LZW: FE FF multi-file + FF FF single-file)
-	for _, pname := range []string{"tiny", "ascii_text", "highly_compressible", "multi_flat"} {
+	for _, pname := range []string{"tiny", "ascii_text", "highly_compressible", "multi_flat", "multi_nested"} {
 		p := profiles[pname]
 		addEntry("os2pack", "0xfffe", pname, "exact", genOS2PackFFFE(p.Files), p.Files)
 	}
@@ -293,6 +317,21 @@ func runGenNative(corpusDir string) error {
 		addEntry("alz", "store", pname, "exact", genALZ(p.Files, false), p.Files)
 		addEntry("egg", "deflate", pname, "exact", genEGG(p.Files, true), p.Files)
 		addEntry("egg", "store", pname, "exact", genEGG(p.Files, false), p.Files)
+	}
+
+	// 27. Remaining subdirectory-capable formats (synthetic nested archives for 100% subdir coverage)
+	{
+		p := profiles["multi_nested"]
+		addEntry("arx", "store-nested", "multi_nested", "exact", genARXNestedStore(p.Files), p.Files)
+		addEntry("asd", "v1-lzss-nested", "multi_nested", "exact", genASDV1Nested(p.Files), p.Files)
+		addEntry("cru", "store-nested", "multi_nested", "exact", genCRUNested(p.Files), p.Files)
+		addEntry("lzx", "store-nested", "multi_nested", "exact", genLZXNestedStore(p.Files), p.Files)
+		addEntry("mar", "store-nested", "multi_nested", "exact", genMARNestedStore(p.Files), p.Files)
+		addEntry("paq", "store-nested", "multi_nested", "exact", genPAQNestedStore(p.Files), p.Files)
+		addEntry("pma", "pm0-l1-nested", "multi_nested", "exact", genPMANestedStore(p.Files), p.Files)
+		addEntry("zoo", "t2-store-nested", "multi_nested", "exact", genZOONestedStore(p.Files), p.Files)
+		kgbBytes, kgbFiles := genKGBNested()
+		addEntry("kgb", "paq6-l0-nested", "kgb_nested", "exact", kgbBytes, kgbFiles)
 	}
 
 	if err := cs.Save(); err != nil {
@@ -1872,4 +1911,652 @@ func genEGG(files []PayloadFile, deflate bool) []byte {
 	}
 	_ = binary.Write(&out, binary.LittleEndian, uint32(0x08E28222))
 	return out.Bytes()
+}
+
+// --- Nested directory tree helper & synthetic nested encoders ---
+
+type nestedTree struct {
+	name  string
+	dirs  map[string]*nestedTree
+	files []PayloadFile
+}
+
+func buildNestedTree(files []PayloadFile) *nestedTree {
+	root := &nestedTree{dirs: map[string]*nestedTree{}}
+	for _, f := range files {
+		parts := strings.Split(strings.TrimLeft(f.RelPath, "/"), "/")
+		cur := root
+		for _, d := range parts[:len(parts)-1] {
+			sub, ok := cur.dirs[d]
+			if !ok {
+				sub = &nestedTree{name: d, dirs: map[string]*nestedTree{}}
+				cur.dirs[d] = sub
+			}
+			cur = sub
+		}
+		cur.files = append(cur.files, PayloadFile{RelPath: parts[len(parts)-1], Data: f.Data})
+	}
+	return root
+}
+
+func sortedSubdirNames(n *nestedTree) []string {
+	keys := make([]string, 0, len(n.dirs))
+	for k := range n.dirs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func countTreeEntries(n *nestedTree) int {
+	total := len(n.files)
+	for _, sub := range n.dirs {
+		total += 1 + countTreeEntries(sub)
+	}
+	return total
+}
+
+func genCPTNestedStore(files []PayloadFile) []byte {
+	tree := buildNestedTree(files)
+	var body bytes.Buffer
+	body.Write(make([]byte, 8))
+	var dir bytes.Buffer
+	totalEntries := uint16(countTreeEntries(tree))
+	_ = binary.Write(&dir, binary.BigEndian, totalEntries)
+	dir.WriteByte(0) // comment len
+
+	var emit func(n *nestedTree)
+	emit = func(n *nestedTree) {
+		for _, f := range n.files {
+			dataOff := uint32(body.Len())
+			body.Write(f.Data)
+			dir.WriteByte(byte(len(f.RelPath)))
+			dir.WriteString(f.RelPath)
+			var meta [45]byte
+			meta[0] = 1
+			binary.BigEndian.PutUint32(meta[1:5], dataOff)
+			copy(meta[5:13], "TEXTttxt")
+			binary.BigEndian.PutUint32(meta[23:27], ^crc32.ChecksumIEEE(f.Data))
+			binary.BigEndian.PutUint32(meta[33:37], uint32(len(f.Data)))
+			binary.BigEndian.PutUint32(meta[41:45], uint32(len(f.Data)))
+			dir.Write(meta[:])
+		}
+		for _, dn := range sortedSubdirNames(n) {
+			sub := n.dirs[dn]
+			dir.WriteByte(byte(len(dn)) | 0x80)
+			dir.WriteString(dn)
+			_ = binary.Write(&dir, binary.BigEndian, uint16(countTreeEntries(sub)))
+			emit(sub)
+		}
+	}
+	emit(tree)
+
+	dirOff := uint32(body.Len())
+	dirBytes := dir.Bytes()
+	_ = binary.Write(&body, binary.BigEndian, ^crc32.ChecksumIEEE(dirBytes))
+	body.Write(dirBytes)
+	raw := body.Bytes()
+	raw[0] = 1
+	raw[1] = 1
+	binary.BigEndian.PutUint32(raw[4:8], dirOff)
+	return raw
+}
+
+func genStuffItNestedStore(files []PayloadFile) []byte {
+	tree := buildNestedTree(files)
+	var payload bytes.Buffer
+	var emit func(n *nestedTree)
+	emit = func(n *nestedTree) {
+		for _, f := range n.files {
+			var mhdr [112]byte
+			mhdr[2] = byte(len(f.RelPath))
+			copy(mhdr[3:66], f.RelPath)
+			copy(mhdr[66:74], "TEXTttxt")
+			binary.BigEndian.PutUint32(mhdr[88:92], uint32(len(f.Data)))
+			binary.BigEndian.PutUint32(mhdr[96:100], uint32(len(f.Data)))
+			binary.BigEndian.PutUint16(mhdr[102:104], crc16.ChecksumARC(f.Data))
+			binary.BigEndian.PutUint16(mhdr[110:112], crc16.ChecksumARC(mhdr[:110]))
+			payload.Write(mhdr[:])
+			payload.Write(f.Data)
+		}
+		for _, dn := range sortedSubdirNames(n) {
+			sub := n.dirs[dn]
+			var startHdr [112]byte
+			startHdr[0] = 0x20
+			startHdr[1] = 0x20
+			startHdr[2] = byte(len(dn))
+			copy(startHdr[3:66], dn)
+			binary.BigEndian.PutUint16(startHdr[110:112], crc16.ChecksumARC(startHdr[:110]))
+			payload.Write(startHdr[:])
+			emit(sub)
+			var endHdr [112]byte
+			endHdr[0] = 0x21
+			endHdr[1] = 0x21
+			binary.BigEndian.PutUint16(endHdr[110:112], crc16.ChecksumARC(endHdr[:110]))
+			payload.Write(endHdr[:])
+		}
+	}
+	emit(tree)
+
+	var arcHdr [22]byte
+	copy(arcHdr[0:4], "SIT!")
+	binary.BigEndian.PutUint16(arcHdr[4:6], uint16(len(files)))
+	binary.BigEndian.PutUint32(arcHdr[6:10], uint32(22+payload.Len()))
+	copy(arcHdr[10:14], "rLau")
+	arcHdr[14] = 1
+	return append(arcHdr[:], payload.Bytes()...)
+}
+
+func genArcFSNestedStore(files []PayloadFile) []byte {
+	tree := buildNestedTree(files)
+	var dir, data bytes.Buffer
+	var emit func(n *nestedTree)
+	emit = func(n *nestedTree) {
+		for _, f := range n.files {
+			var rec [36]byte
+			rec[0] = 0x82
+			copy(rec[1:12], f.RelPath)
+			binary.LittleEndian.PutUint32(rec[12:16], uint32(len(f.Data)))
+			binary.LittleEndian.PutUint32(rec[16:20], 0xFFFFFF48)
+			binary.LittleEndian.PutUint32(rec[20:24], 0x12345678)
+			binary.LittleEndian.PutUint32(rec[24:28], (uint32(crc16.ChecksumARC(f.Data))<<16)|0x03)
+			binary.LittleEndian.PutUint32(rec[28:32], uint32(len(f.Data)))
+			binary.LittleEndian.PutUint32(rec[32:36], uint32(data.Len()))
+			dir.Write(rec[:])
+			data.Write(f.Data)
+		}
+		for _, dn := range sortedSubdirNames(n) {
+			var drec [36]byte
+			drec[0] = 0x82
+			copy(drec[1:12], dn)
+			binary.LittleEndian.PutUint32(drec[16:20], 0xFFFFFF48)
+			binary.LittleEndian.PutUint32(drec[20:24], 0x12345678)
+			binary.LittleEndian.PutUint32(drec[32:36], 0x80000000)
+			dir.Write(drec[:])
+			emit(n.dirs[dn])
+			var endRec [36]byte
+			endRec[0] = 0x00 // arcfsEndDir
+			dir.Write(endRec[:])
+		}
+	}
+	emit(tree)
+
+	dirLen := uint32(dir.Len())
+	dataStart := uint32(96) + dirLen
+	var hdr [96]byte
+	copy(hdr[:8], "Archive\x00")
+	binary.LittleEndian.PutUint32(hdr[8:12], dirLen)
+	binary.LittleEndian.PutUint32(hdr[12:16], dataStart)
+	binary.LittleEndian.PutUint32(hdr[16:20], 100)
+	binary.LittleEndian.PutUint32(hdr[20:24], 100)
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write(dir.Bytes())
+	out.Write(data.Bytes())
+	return out.Bytes()
+}
+
+func genSparkNestedStore(files []PayloadFile) []byte {
+	tree := buildNestedTree(files)
+	var emit func(n *nestedTree) []byte
+	emit = func(n *nestedTree) []byte {
+		var out bytes.Buffer
+		for _, f := range n.files {
+			var hdr [41]byte
+			hdr[0] = 0x1A
+			hdr[1] = 0x82
+			copy(hdr[2:15], f.RelPath)
+			binary.LittleEndian.PutUint32(hdr[15:19], uint32(len(f.Data)))
+			binary.LittleEndian.PutUint16(hdr[19:21], 0x2154)
+			binary.LittleEndian.PutUint16(hdr[21:23], 0x6000)
+			binary.LittleEndian.PutUint16(hdr[23:25], crc16.ChecksumARC(f.Data))
+			binary.LittleEndian.PutUint32(hdr[25:29], uint32(len(f.Data)))
+			binary.LittleEndian.PutUint32(hdr[29:33], 0xFFFFFF48)
+			binary.LittleEndian.PutUint32(hdr[33:37], 0x12345678)
+			binary.LittleEndian.PutUint32(hdr[37:41], 0x00000003)
+			out.Write(hdr[:])
+			out.Write(f.Data)
+		}
+		for _, dn := range sortedSubdirNames(n) {
+			subData := emit(n.dirs[dn])
+			var hdr [41]byte
+			hdr[0] = 0x1A
+			hdr[1] = 0x82
+			copy(hdr[2:15], dn)
+			binary.LittleEndian.PutUint32(hdr[15:19], uint32(len(subData)))
+			binary.LittleEndian.PutUint16(hdr[19:21], 0x2154)
+			binary.LittleEndian.PutUint16(hdr[21:23], 0x6000)
+			binary.LittleEndian.PutUint16(hdr[23:25], crc16.ChecksumARC(subData))
+			binary.LittleEndian.PutUint32(hdr[25:29], uint32(len(subData)))
+			binary.LittleEndian.PutUint32(hdr[29:33], 0xFFFDDC00) // RISC OS filetype 0xDDC = Spark subdir
+			binary.LittleEndian.PutUint32(hdr[33:37], 0x12345678)
+			binary.LittleEndian.PutUint32(hdr[37:41], 0x00000003)
+			out.Write(hdr[:])
+			out.Write(subData)
+		}
+		out.Write([]byte{0x1A, 0x80})
+		return out.Bytes()
+	}
+	return emit(tree)
+}
+
+func genISZNested(files []PayloadFile, dclBlob []byte) []byte {
+	const dataStart = 255
+	dirList := []string{""}
+	dirIdxMap := map[string]uint16{"": 0}
+	for _, f := range files {
+		d := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if d == "." {
+			d = ""
+		}
+		if _, ok := dirIdxMap[d]; !ok {
+			dirIdxMap[d] = uint16(len(dirList))
+			dirList = append(dirList, d)
+		}
+	}
+
+	var dataBuf, fileBuf bytes.Buffer
+	for _, f := range files {
+		d := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if d == "." {
+			d = ""
+		}
+		base := filepath.Base(f.RelPath)
+		off := uint32(dataStart + dataBuf.Len())
+		dataBuf.Write(dclBlob)
+		fileBuf.WriteByte(0)
+		_ = binary.Write(&fileBuf, binary.LittleEndian, dirIdxMap[d])
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(len(f.Data)))
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(len(dclBlob)))
+		_ = binary.Write(&fileBuf, binary.LittleEndian, off)
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(0x2154))
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(0x6000))
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint32(0))
+		_ = binary.Write(&fileBuf, binary.LittleEndian, uint16(30+len(base)))
+		fileBuf.Write([]byte{0, 0, 0, 0, byte(len(base))})
+		fileBuf.WriteString(base)
+	}
+
+	dirPos := uint32(dataStart + dataBuf.Len())
+	var dirBuf bytes.Buffer
+	for _, d := range dirList {
+		dosDir := strings.ReplaceAll(d, "/", `\`)
+		_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(0))
+		_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(6+len(dosDir)))
+		_ = binary.Write(&dirBuf, binary.LittleEndian, uint16(len(dosDir)))
+		dirBuf.WriteString(dosDir)
+	}
+	filePos := dirPos + uint32(dirBuf.Len())
+
+	hdr := make([]byte, dataStart)
+	binary.LittleEndian.PutUint32(hdr[0:4], 0x8C655D13)
+	copy(hdr[4:8], []byte{0x3A, 0x01, 0x02, 0x00})
+	binary.LittleEndian.PutUint16(hdr[12:14], uint16(len(files)))
+	binary.LittleEndian.PutUint32(hdr[41:45], dirPos)
+	binary.LittleEndian.PutUint16(hdr[49:51], uint16(len(dirList)))
+	binary.LittleEndian.PutUint32(hdr[51:55], filePos)
+
+	var out bytes.Buffer
+	out.Write(hdr)
+	out.Write(dataBuf.Bytes())
+	out.Write(dirBuf.Bytes())
+	out.Write(fileBuf.Bytes())
+	return out.Bytes()
+}
+
+func genCMZNestedDCL(files []PayloadFile, dclBlob []byte) []byte {
+	var out bytes.Buffer
+	for _, f := range files {
+		var hdr [20]byte
+		copy(hdr[0:4], "Clay")
+		binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(dclBlob)))
+		binary.LittleEndian.PutUint32(hdr[8:12], uint32(len(f.Data)))
+		hdr[16] = byte(len(f.RelPath))
+		out.Write(hdr[:])
+		out.WriteString(f.RelPath)
+		out.Write(dclBlob)
+	}
+	return out.Bytes()
+}
+
+func genARXNestedStore(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	for _, f := range files {
+		dosName := strings.ReplaceAll(f.RelPath, "/", `\`)
+		hdr := make([]byte, 22+len(dosName))
+		copy(hdr[0:5], "-lh1-")
+		hdr[5] = 0
+		binary.LittleEndian.PutUint32(hdr[6:10], 0) // 0 => Store uncompressed
+		binary.LittleEndian.PutUint32(hdr[10:14], uint32(len(f.Data)))
+		binary.LittleEndian.PutUint16(hdr[14:16], 0x6000)
+		binary.LittleEndian.PutUint16(hdr[16:18], 0x2154)
+		hdr[18] = 0x20
+		hdr[19] = 0
+		hdr[20] = byte(len(dosName))
+		copy(hdr[21:21+len(dosName)], dosName)
+		hdr[21+len(dosName)] = byte(crc16.ChecksumARC(f.Data) & 0xff)
+		var sum byte
+		for _, b := range hdr {
+			sum += b
+		}
+		out.WriteByte(byte(len(hdr)))
+		out.WriteByte(sum)
+		out.Write(hdr)
+		out.Write(f.Data)
+	}
+	out.WriteByte(0)
+	return out.Bytes()
+}
+
+func genASDV1Nested(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	out.WriteString("ASD01\x1a")
+	_ = binary.Write(&out, binary.LittleEndian, uint16(len(files)))
+	var stream bytes.Buffer
+	for _, f := range files {
+		out.WriteByte(byte(len(f.RelPath)))
+		out.WriteString(f.RelPath)
+		_ = binary.Write(&out, binary.LittleEndian, uint32(len(f.Data)))
+		_ = binary.Write(&out, binary.LittleEndian, crc32.ChecksumIEEE(f.Data))
+		_ = binary.Write(&out, binary.LittleEndian, uint32(0x28416000))
+		_ = binary.Write(&out, binary.LittleEndian, uint16(0x20))
+		stream.Write(f.Data)
+	}
+	// ASD v1 LZSS literal-only encoding: extraByte=0, then 0x00 control byte per 8 literals.
+	out.WriteByte(0)
+	raw := stream.Bytes()
+	for i := 0; i < len(raw); i += 8 {
+		end := i + 8
+		if end > len(raw) {
+			end = len(raw)
+		}
+		out.WriteByte(0x00)
+		out.Write(raw[i:end])
+	}
+	return out.Bytes()
+}
+
+func genCRUNested(files []PayloadFile) []byte {
+	var paths []string
+	pathIdx := map[string]byte{}
+	for _, f := range files {
+		d := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if d == "." {
+			continue
+		}
+		if _, ok := pathIdx[d]; !ok {
+			paths = append(paths, d)
+			pathIdx[d] = byte(len(paths)) // 1-based
+		}
+	}
+	var dataBuf, dirBuf, pathBuf bytes.Buffer
+	for _, f := range files {
+		d := filepath.ToSlash(filepath.Dir(f.RelPath))
+		var pnum byte
+		if d != "." {
+			pnum = pathIdx[d]
+		}
+		var rec [24]byte
+		rec[0] = pnum
+		rec[1] = 0x20
+		binary.LittleEndian.PutUint16(rec[2:4], 0x6000)
+		binary.LittleEndian.PutUint16(rec[4:6], 0x2154)
+		binary.LittleEndian.PutUint32(rec[6:10], uint32(len(f.Data)))
+		copy(rec[10:22], filepath.Base(f.RelPath))
+		dirBuf.Write(rec[:])
+		dataBuf.Write(f.Data)
+	}
+	for _, p := range paths {
+		pathBuf.WriteString(strings.ReplaceAll(p, "/", `\`))
+		pathBuf.WriteByte(0)
+	}
+	var hdr [26]byte
+	copy(hdr[0:13], []byte("CRUSH v1.8\n\x1a\x00"))
+	binary.LittleEndian.PutUint16(hdr[16:18], uint16(len(paths)))
+	binary.LittleEndian.PutUint16(hdr[18:20], uint16(len(files)))
+	binary.LittleEndian.PutUint32(hdr[22:26], uint32(26+dataBuf.Len()))
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write(dataBuf.Bytes())
+	out.Write(dirBuf.Bytes())
+	out.Write(pathBuf.Bytes())
+	return out.Bytes()
+}
+
+func genLZXNestedStore(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	out.Write([]byte{'L', 'Z', 'X', 0, 0, 0, 0, 0, 0, 0})
+	for _, f := range files {
+		hdr := make([]byte, 31+len(f.RelPath))
+		binary.LittleEndian.PutUint32(hdr[2:6], uint32(len(f.Data)))
+		binary.LittleEndian.PutUint32(hdr[6:10], uint32(len(f.Data)))
+		hdr[11] = 0 // Store
+		binary.LittleEndian.PutUint32(hdr[22:26], crc32.ChecksumIEEE(f.Data))
+		hdr[30] = byte(len(f.RelPath))
+		copy(hdr[31:], f.RelPath)
+		binary.LittleEndian.PutUint32(hdr[26:30], crc32.ChecksumIEEE(hdr))
+		out.Write(hdr)
+		out.Write(f.Data)
+	}
+	return out.Bytes()
+}
+
+func genMARNestedStore(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	out.WriteString("MAr0")
+	for _, f := range files {
+		_ = binary.Write(&out, binary.BigEndian, uint16(22+len(f.RelPath)))
+		_ = binary.Write(&out, binary.BigEndian, uint32(len(f.Data)))
+		_ = binary.Write(&out, binary.BigEndian, uint16(len(f.RelPath)))
+		out.WriteString(f.RelPath)
+		_ = binary.Write(&out, binary.BigEndian, uint32(len(f.Data)))
+		out.WriteByte(0) // Store
+		out.WriteByte(0) // Delta 0
+		_ = binary.Write(&out, binary.BigEndian, adler32.Checksum(f.Data))
+		_ = binary.Write(&out, binary.BigEndian, uint32(0))
+		out.Write(f.Data)
+	}
+	return out.Bytes()
+}
+
+func genPAQNestedStore(files []PayloadFile) []byte {
+	tree := buildNestedTree(files)
+	paqMagic := [8]byte{0xA0, 0x38, 0x2D, 0x27, 0x26, 0x8C, 0xB7, 0xBE}
+	xorKey := binary.LittleEndian.Uint16(paqMagic[0:2])
+
+	encodePAQStore := func(plain []byte) ([]byte, uint32) {
+		var out bytes.Buffer
+		var bx, dx uint16
+		rem := len(plain)
+		pos := 0
+		for rem > 0 {
+			chunk := rem
+			if chunk > 0xFF00 {
+				chunk = 0xFF00
+			}
+			padded := (chunk + 1) &^ 1
+			buf := make([]byte, padded)
+			copy(buf, plain[pos:pos+chunk])
+			ax := xorKey
+			for i := 0; i+1 < padded; i += 2 {
+				w := binary.LittleEndian.Uint16(buf[i : i+2])
+				sum := uint32(bx) + uint32(w)
+				bx = uint16(sum)
+				dx = uint16(uint32(dx) + uint32(bx) + (sum >> 16))
+				binary.LittleEndian.PutUint16(buf[i:i+2], w^ax)
+				carry := ax & 1
+				ax = (ax >> 1) | (carry << 15)
+				if carry != 0 {
+					ax = (ax >> 8) | (ax << 8)
+				}
+			}
+			out.Write(buf)
+			pos += chunk
+			rem -= chunk
+		}
+		return out.Bytes(), uint32(bx) | (uint32(dx) << 16)
+	}
+
+	var body bytes.Buffer
+	var numEntries uint32
+	writeDir := func(name string) {
+		var mh [32]byte
+		mh[0] = 0x55
+		mh[1] = byte(len(name))
+		copy(mh[2:], name)
+		body.Write(mh[:])
+		numEntries++
+	}
+	var emit func(n *nestedTree)
+	emit = func(n *nestedTree) {
+		for _, f := range n.files {
+			enc, csum := encodePAQStore(f.Data)
+			var mh [32]byte
+			mh[0] = 0x00 // Stored
+			mh[1] = byte(len(f.RelPath))
+			copy(mh[2:], f.RelPath)
+			binary.LittleEndian.PutUint32(mh[14:18], uint32(len(f.Data)))
+			binary.LittleEndian.PutUint32(mh[18:22], uint32(len(enc)))
+			binary.LittleEndian.PutUint32(mh[22:26], csum)
+			mh[26] = 0x20
+			body.Write(mh[:])
+			body.Write(enc)
+			numEntries++
+		}
+		for _, dn := range sortedSubdirNames(n) {
+			writeDir(dn)
+			emit(n.dirs[dn])
+			writeDir("..")
+		}
+	}
+	emit(tree)
+
+	var hdr [24]byte
+	copy(hdr[:8], paqMagic[:])
+	binary.LittleEndian.PutUint32(hdr[16:20], uint32(24+body.Len()))
+	binary.LittleEndian.PutUint32(hdr[20:24], numEntries)
+	return append(hdr[:], body.Bytes()...)
+}
+
+func genPMANestedStore(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	for _, f := range files {
+		base := filepath.Base(f.RelPath)
+		dir := filepath.ToSlash(filepath.Dir(f.RelPath))
+		var extChain bytes.Buffer
+		if dir != "." && dir != "" {
+			// Extended header type 0x02 (directory with 0xFF separator + trailing 0xFF)
+			dirPayload := strings.ReplaceAll(dir, "/", "\xff") + "\xff"
+			extLen := uint16(1 + len(dirPayload) + 2)
+			_ = binary.Write(&extChain, binary.LittleEndian, extLen)
+			extChain.WriteByte(0x02)
+			extChain.WriteString(dirPayload)
+			_ = binary.Write(&extChain, binary.LittleEndian, uint16(0)) // next ext = 0
+		} else {
+			_ = binary.Write(&extChain, binary.LittleEndian, uint16(0))
+		}
+		// Level-1 header: base header (25 + len(base)) includes the first nextExtSize uint16.
+		// hdr[2..7]="-pm0-", hdr[7..11]=packed+extSizeAfterFirst, hdr[11..15]=orig
+		extBytes := extChain.Bytes()
+		firstNext := binary.LittleEndian.Uint16(extBytes[:2])
+		afterExt := extBytes[2:]
+
+		hdr := make([]byte, 25+len(base))
+		copy(hdr[0:5], "-pm0-")
+		binary.LittleEndian.PutUint32(hdr[5:9], uint32(len(f.Data)+len(afterExt)))
+		binary.LittleEndian.PutUint32(hdr[9:13], uint32(len(f.Data)))
+		binary.LittleEndian.PutUint16(hdr[13:15], 0x6000)
+		binary.LittleEndian.PutUint16(hdr[15:17], 0x2154)
+		hdr[17] = 0x20
+		hdr[18] = 1 // level 1
+		hdr[19] = byte(len(base))
+		copy(hdr[20:20+len(base)], base)
+		binary.LittleEndian.PutUint16(hdr[20+len(base):22+len(base)], crc16.ChecksumARC(f.Data))
+		hdr[22+len(base)] = 'M' // OS ID
+		binary.LittleEndian.PutUint16(hdr[23+len(base):25+len(base)], firstNext)
+		var sum byte
+		for _, b := range hdr {
+			sum += b
+		}
+		out.WriteByte(byte(len(hdr)))
+		out.WriteByte(sum)
+		out.Write(hdr)
+		out.Write(afterExt)
+		out.Write(f.Data)
+	}
+	out.WriteByte(0)
+	return out.Bytes()
+}
+
+func genZOONestedStore(files []PayloadFile) []byte {
+	const zooSig uint32 = 0xfdc4a7dc
+	var out bytes.Buffer
+	var ghdr [34]byte
+	copy(ghdr[0:20], "ZOO 2.10 Archive.\x1a\x00\x00")
+	binary.LittleEndian.PutUint32(ghdr[20:24], zooSig)
+	binary.LittleEndian.PutUint32(ghdr[24:28], 34)
+	binary.LittleEndian.PutUint32(ghdr[28:32], ^uint32(34)+1)
+	ghdr[32], ghdr[33] = 2, 0
+	out.Write(ghdr[:])
+
+	for _, f := range files {
+		base := filepath.Base(f.RelPath)
+		dir := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if dir == "." {
+			dir = ""
+		}
+		var varPart bytes.Buffer
+		varPart.WriteByte(byte(len(base) + 1))
+		if dir != "" {
+			varPart.WriteByte(byte(len(dir) + 1))
+		} else {
+			varPart.WriteByte(0)
+		}
+		varPart.WriteString(base)
+		varPart.WriteByte(0)
+		if dir != "" {
+			varPart.WriteString(dir)
+			varPart.WriteByte(0)
+		}
+		vp := varPart.Bytes()
+
+		hdrStart := out.Len()
+		dataPos := uint32(hdrStart + 56 + len(vp))
+		nextPos := dataPos + uint32(len(f.Data))
+
+		var mhdr [56]byte
+		binary.LittleEndian.PutUint32(mhdr[0:4], zooSig)
+		mhdr[4] = 2 // type 2
+		mhdr[5] = 0 // Store
+		binary.LittleEndian.PutUint32(mhdr[6:10], nextPos)
+		binary.LittleEndian.PutUint32(mhdr[10:14], dataPos)
+		binary.LittleEndian.PutUint16(mhdr[14:16], 0x2154)
+		binary.LittleEndian.PutUint16(mhdr[16:18], 0x6000)
+		binary.LittleEndian.PutUint16(mhdr[18:20], crc16.ChecksumARC(f.Data))
+		binary.LittleEndian.PutUint32(mhdr[20:24], uint32(len(f.Data)))
+		binary.LittleEndian.PutUint32(mhdr[24:28], uint32(len(f.Data)))
+		copy(mhdr[38:51], base)
+		binary.LittleEndian.PutUint16(mhdr[51:53], uint16(len(vp)))
+		mhdr[53] = 127 // unknown tz
+		out.Write(mhdr[:])
+		out.Write(vp)
+		out.Write(f.Data)
+	}
+	// Trailer record (nextPos == 0)
+	var trailer [51]byte
+	binary.LittleEndian.PutUint32(trailer[0:4], zooSig)
+	trailer[4] = 2
+	out.Write(trailer[:])
+	return out.Bytes()
+}
+
+func genKGBNested() ([]byte, []PayloadFile) {
+	raw, _ := hex.DecodeString("4b47425f61726368202d300d0a323909524541444d452e5458540d0a323509535542412f414c5048412e5458540d0a323509535542412f53414d452e5458540d0a323909535542422f444545502f53414d452e5458540d0a1a0c00b4d4a76913c37e9f31168dce01a7e22f3e90ba77d2e434bbfa04ab24437b80ba1c5b2e8199bdf5f12cfedb9191bd2bfcf8953fd6")
+	files := []PayloadFile{
+		{RelPath: "README.TXT", Data: []byte("KGB nested root file payload\n")},
+		{RelPath: "SUBA/ALPHA.TXT", Data: []byte("KGB nested alpha payload\n")},
+		{RelPath: "SUBA/SAME.TXT", Data: []byte("KGB sibling same payload\n")},
+		{RelPath: "SUBB/DEEP/SAME.TXT", Data: []byte("KGB deep nested same payload\n")},
+	}
+	return raw, files
 }

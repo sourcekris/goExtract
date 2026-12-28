@@ -110,3 +110,34 @@ func TestIMPCorruptionAndTruncation(t *testing.T) {
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
 	}
 }
+
+const impNestedB64 = "H4sIAAAAAAAEAPP0DeDawcDAwM6AAFGMDAx9DKhA4J+nb4CPB0OgCIMAowLHAaYaQQ0GXSYFIQbVQEfByEArUV5R9epqcSb1YGfh6OAIjZb2qvwZ6xc+2HcohqFh06oJC/oW9DS1PNg+oc2MT6yNRW+ZnF48X2bUYsuF+5nehEdE/mKcwlrvcfHm1RenZ25+uP1L0lrmo/sUL4WfyPjP5mSltGgRl327qaFp6Q9BkbOTZzAAXePiyhCoxWABdE2GIEONeos+G8eHbBYmgTVTFv/21ZurvZqL85+mou6tfU0X3rOfiL/U8qsNbM79puDar38MxRjebF/B//VevNKV8wefT5/qwuqa4voyxCSkztTmZjjn59BLW9yK6zoL7JWvrM53vSY4JXCCwJ+zFp/iVb+ES2bLanzT3T4/wOeJtQb3vzKzPHu3QBP/pF9CE+vcJs2an/2x2AYAgD8FzFoBAAA="
+
+func TestIMPNestedDirectories(t *testing.T) {
+	f := &Format{}
+	data := testutil.DecodeGzipBase64(t, impNestedB64)
+	r := bytes.NewReader(data)
+	if pr := f.Probe(r, int64(len(data))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(nested) = %+v, want Exact", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(nested) error: %v", err)
+	}
+	dirs := map[string]bool{}
+	for _, e := range sink.Order {
+		if e.IsDir {
+			dirs[e.Name] = true
+		}
+	}
+	for _, wantDir := range []string{"SUBA", "SUBB", "SUBB/DEEP"} {
+		if !dirs[wantDir] {
+			t.Fatalf("missing directory %q in %v", wantDir, dirs)
+		}
+	}
+	for _, wantFile := range []string{"README.TXT", "SUBA/ALPHA.TXT", "SUBA/SAME.TXT", "SUBB/DEEP/SAME.TXT"} {
+		if len(sink.Files[wantFile]) == 0 {
+			t.Fatalf("missing extracted file %q", wantFile)
+		}
+	}
+}

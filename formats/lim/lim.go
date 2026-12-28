@@ -191,6 +191,7 @@ func parseLIM(r io.ReaderAt, size int64) (byte, []limMember, error) {
 				attr:     attr,
 				crc32:    wantCRC,
 				dataOff:  dataOff,
+				isDir:    (attr&0x10) != 0 && origSize == 0 && compSize == 0,
 			})
 			off = nextOff
 

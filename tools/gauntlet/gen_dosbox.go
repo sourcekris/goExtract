@@ -22,6 +22,12 @@ type dosToolSpec struct {
 	singleOnly bool
 	headerless bool
 	matchMode  string // default "basename"
+	// Optional nested subdirectory packing recipes (empirically verified per DOS archiver).
+	// Supports {out}, {job}, {relfiles}, and {eachfile:<template with {file}>}.
+	nestedVariants []dosVariant
+	nestedProfile  string // default "multi_nested"
+	nestedMatch    string // default "exact" ("suffix" for ACB/DWC/MDCD)
+	nestedSubRoot  string // if set (e.g. "DATA"), materialize files under subDir/<nestedSubRoot>/
 	// buildCmd returns the DOS command line inside E:\<jobdir> where D: has the tool
 	// and files are either singleFile or *.* (for multi_flat).
 	variants []dosVariant
@@ -41,62 +47,87 @@ func dosToolCatalog() []dosToolSpec {
 			fmtID: id, zipRel: zipRel, exeName: exe, ext: ext, matchMode: "basename", variants: vs,
 		}
 	}
+	withNested := func(sp dosToolSpec, nestedCmd string, extra ...dosVariant) dosToolSpec {
+		sp.nestedVariants = append([]dosVariant{{tag: "nested", cmdTemplate: nestedCmd}}, extra...)
+		sp.nestedProfile = "multi_nested"
+		sp.nestedMatch = "exact"
+		return sp
+	}
+	withNestedOpts := func(sp dosToolSpec, profile, matchMode, subRoot, nestedCmd string) dosToolSpec {
+		sp.nestedVariants = []dosVariant{{tag: "nested", cmdTemplate: nestedCmd}}
+		sp.nestedProfile = profile
+		sp.nestedMatch = matchMode
+		sp.nestedSubRoot = subRoot
+		return sp
+	}
 	return []dosToolSpec{
-		std("acb", `dos\acb\acb_200c.zip`, "ACB.EXE", "acb", "D:ACB b {out} {in}"),
-		{
+		withNestedOpts(
+			std("acb", `dos\acb\acb_200c.zip`, "ACB.EXE", "acb", "D:ACB b {out} {in}"),
+			"multi_nested_unique", "suffix", "DATA", `D:ACB b OUT E:\{job}\DATA`,
+		),
+		withNested(dosToolSpec{
 			fmtID: "ain", zipRel: `dos\ain\ain232.zip`, exeName: "AIN.EXE", ext: "ain", needsScan: true, matchMode: "basename",
 			variants: []dosVariant{
 				{tag: "m1", cmdTemplate: `D:SCANCODE WaitForText 25,1 "Press","y"` + "\r\nD:AIN a -m1 {out} {in}"},
 				{tag: "m3", cmdTemplate: `D:SCANCODE WaitForText 25,1 "Press","y"` + "\r\nD:AIN a -m3 {out} {in}"},
 				{tag: "m4", cmdTemplate: `D:SCANCODE WaitForText 25,1 "Press","y"` + "\r\nD:AIN a -m4 {out} {in}"},
 			},
-		},
-		std("amg", `dos\amg\amgc22.zip`, "AMGC.EXE", "amg", "D:AMGC a {out} {in}",
+		}, `D:SCANCODE WaitForText 25,1 "Press","y"`+"\r\nD:AIN a -r -m1 {out} *.*"),
+		withNested(std("amg", `dos\amg\amgc22.zip`, "AMGC.EXE", "amg", "D:AMGC a {out} {in}",
 			dosVariant{"ms", "D:AMGC a -ms {out} {in}"},
 			dosVariant{"mm", "D:AMGC a -mm {out} {in}"},
-		),
-		std("ar7", `dos\ar7\ar712.zip`, "AR7.EXE", "ar7", "D:AR7 a {out} {in}"),
+		), "D:AMGC a -r {out} *.*"),
+		withNested(std("ar7", `dos\ar7\ar712.zip`, "AR7.EXE", "ar7", "D:AR7 a {out} {in}"), "D:AR7 a {out} {relfiles}"),
 		std("arg", `dos\arg\arg.zip`, "ARG.EXE", "arg", "D:ARG a {out} {in}"),
-		std("arh", `dos\arh\squash.zip`, "SQUASH.EXE", "arh", "D:SQUASH a {out} {in}"),
-		std("arhangel", `dos\arhangel\arh140.zip`, "ARHANGEL.EXE", "lg", "D:ARHANGEL a {out} {in}"),
-		std("arq", `dos\arq\arq32.zip`, "ARQ.EXE", "arq", "D:ARQ -a {out} {in}"),
+		withNested(std("arh", `dos\arh\squash.zip`, "SQUASH.EXE", "arh", "D:SQUASH a {out} {in}"), "D:SQUASH a {out} *.* -r"),
+		withNested(std("arhangel", `dos\arhangel\arh140.zip`, "ARHANGEL.EXE", "lg", "D:ARHANGEL a {out} {in}"), "D:ARHANGEL a -r {out} *.*"),
+		withNested(std("arq", `dos\arq\arq32.zip`, "ARQ.EXE", "arq", "D:ARQ -a {out} {in}"), "D:ARQ -as {out} *.*"),
 		std("arx", `dos\arx\arx100.zip`, "ARX.EXE", "arx", "D:ARX a {out} {in}"),
 		std("blink", `dos\blink\blink.zip`, "BLINK.EXE", "bli", "D:BLINK a {out} {in}"),
-		std("bsa", `dos\bsa\bsa.zip`, "BSA.EXE", "bsa", "D:BSA a {out} {in}"),
-		std("car", `dos\car\car150.zip`, "CAR.EXE", "car", "D:CAR a {out} {in}"),
-		std("dwc", `dos\dwc\dwc-a510.zip`, "DWC.EXE", "dwc", "D:DWC a {out} {in}"),
-		std("eri", `dos\eri\eri51fre.zip`, "ERI.EXE", "eri", "D:ERI a {out} {in}"),
-		{
+		withNested(std("bsa", `dos\bsa\bsa.zip`, "BSA.EXE", "bsa", "D:BSA a {out} {in}"), "D:BSA a -r {out} *.*"),
+		withNested(std("car", `dos\car\car150.zip`, "CAR.EXE", "car", "D:CAR a {out} {in}"), "D:CAR a -r {out} *.*"),
+		withNestedOpts(
+			std("dwc", `dos\dwc\dwc-a510.zip`, "DWC.EXE", "dwc", "D:DWC a {out} {in}"),
+			"multi_nested_unique", "suffix", "", "D:DWC ar {out} {relfiles}",
+		),
+		withNested(std("eri", `dos\eri\eri51fre.zip`, "ERI.EXE", "eri", "D:ERI a {out} {in}"), "D:ERI a -r {out} *.*"),
+		withNested(dosToolSpec{
 			fmtID: "esp", zipRel: `dos\esp\esp_v192.zip`, exeName: "ESP.EXE", ext: "esp", needsC: true, matchMode: "basename",
 			variants: []dosVariant{
 				{tag: "def", cmdTemplate: "D:ESP {out} {in}"},
 				{tag: "m4", cmdTemplate: "D:ESP /m4 {out} {in}"},
 			},
-		},
-		std("gsarc", `dos\gsarc\pak251.zip`, "PAK.EXE", "pak", "D:PAK a {out} {in}",
+		}, "D:ESP /r {out} *.*"),
+		withNested(std("gsarc", `dos\gsarc\pak251.zip`, "PAK.EXE", "pak", "D:PAK a {out} {in}",
 			dosVariant{"crush", "D:PAK a /C {out} {in}"},
 			dosVariant{"store", "D:PAK a /S {out} {in}"},
-		),
-		std("ha", `dos\ha\ha0999.zip`, "HA.EXE", "ha", "D:HA a {out} {in}",
+		), "D:PAK a /I /P {out} *.*"),
+		withNested(std("ha", `dos\ha\ha0999.zip`, "HA.EXE", "ha", "D:HA a {out} {in}",
 			dosVariant{"asc", "D:HA a21 {out} {in}"},
 			dosVariant{"hsc", "D:HA a22 {out} {in}"},
-		),
+		), "D:HA ar {out} *.*"),
 		std("hap", `dos\hap\HAP300.ZIP`, "HAP3.EXE", "hap", "D:HAP3 a {out} {in}"),
-		std("hyp", `dos\hyp\HYPER2_6.ZIP`, "HYPER.EXE", "hyp", "D:HYPER -a {out} {in}"),
+		withNestedOpts(
+			std("hyp", `dos\hyp\HYPER2_6.ZIP`, "HYPER.EXE", "hyp", "D:HYPER -a {out} {in}"),
+			"multi_nested_nonempty", "exact", "", "D:HYPER -a -r -p {out} *.*",
+		),
 		std("jar", `dos\jar\jarcs094.zip`, "JARCS.EXE", "jar", "D:JARCS A {out} {in}"),
 		std("jrc", `dos\jrc\JRC110.ZIP`, "JRC.EXE", "jrc", "D:JRC {out} {in}"),
-		std("lhark", `dos\lhark\lhark04d.zip`, "LHARK.EXE", "lzh", "D:LHARK a {out} {in}",
+		withNested(std("lhark", `dos\lhark\lhark04d.zip`, "LHARK.EXE", "lzh", "D:LHARK a {out} {in}",
 			dosVariant{"c0", "D:LHARK a -c0 {out} {in}"},
 			dosVariant{"c5", "D:LHARK a -c5 {out} {in}"},
-		),
-		std("lim", `dos\lim\LIMIT12.ZIP`, "LIMIT.EXE", "lim", "D:LIMIT a {out} {in}"),
-		std("lzs", `dos\lzs\LARC333.ZIP`, "LARC.EXE", "lzs", "D:LARC a {out} {in}"),
+		), "D:LHARK a -r -p {out} *.*"),
+		withNested(std("lim", `dos\lim\LIMIT12.ZIP`, "LIMIT.EXE", "lim", "D:LIMIT a {out} {in}"), "D:LIMIT a -r -s {out} *.*"),
+		withNested(std("lzs", `dos\lzs\LARC333.ZIP`, "LARC.EXE", "lzs", "D:LARC a {out} {in}"), "D:LARC a {out} {relfiles}"),
 		{
 			fmtID: "lzw", zipRel: `dos\lzw\lzw.zip`, exeName: "LZWCOM.EXE", ext: "lzw",
 			singleOnly: true, headerless: true, matchMode: "single_content",
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:LZWCOM {in} {out}"}},
 		},
-		std("mdcd", `dos\mdcd\MDCD10.ZIP`, "MDCD.EXE", "md", "D:MDCD C {in} {out}"),
+		withNestedOpts(
+			std("mdcd", `dos\mdcd\MDCD10.ZIP`, "MDCD.EXE", "md", "D:MDCD C {in} {out}"),
+			"multi_nested_unique", "suffix", "", "{eachfile:D:MDCD C {file} {out}}",
+		),
 		std("micrognosis", `dos\micrognosis\MAR10.ZIP`, "MAR.EXE", "mar", "D:MAR a {out} {in}"),
 		std("mpc", `dos\mpc\mpc3_00.zip`, "MPC.EXE", "mp3", "D:MPC {out} {in}"),
 		std("xie", `dos\msxie\msxie140.zip`, "MSXIE.COM", "xie", "D:MSXIE a {out} {in}"),
@@ -105,32 +136,38 @@ func dosToolCatalog() []dosToolSpec {
 			singleOnly: true, matchMode: "basename",
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:NSK {in} /T:{out}"}},
 		},
-		std("pft", `dos\pak\FINISH26.ZIP`, "PACKER.EXE", "pft", "D:PACKER {out} {in}"),
+		withNested(std("pft", `dos\pak\FINISH26.ZIP`, "PACKER.EXE", "pft", "D:PACKER {out} {in}"), "D:PACKER {out} *.* /S"),
 		std("paq", `dos\paq\pak1_0.zip`, "OPAQ.EXE", "paq", "D:OPAQ a {out} {in}"),
 		{
 			fmtID: "put", zipRel: `dos\put\put347.zip`, exeName: "PUT.EXE", ext: "put",
 			singleOnly: true, matchMode: "basename",
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:PUT {in} {out} QUIET"}},
 		},
-		std("q", `dos\q\quant097.zip`, "PAQ.EXE", "q", "D:PAQ {out} {in}"),
-		std("rax", `dos\rax\rax_102.zip`, "RAX.EXE", "rax", "D:RAX a {out} {in}"),
-		std("rkv", `dos\rkv\rkv192b1.zip`, "RKIVE.EXE", "rkv", "D:RKIVE {out} {in}",
+		withNested(std("q", `dos\q\quant097.zip`, "PAQ.EXE", "q", "D:PAQ {out} {in}"), "D:PAQ -r -p {out} *.*"),
+		withNestedOpts(
+			std("rax", `dos\rax\rax_102.zip`, "RAX.EXE", "rax", "D:RAX a {out} {in}"),
+			"multi_nested_nonempty", "exact", "", "D:RAX a {out} *.*\r\nD:RAX a {out} SUBA\\*.*\r\nD:RAX a {out} SUBB\\DEEP\\*.*",
+		),
+		withNested(std("rkv", `dos\rkv\rkv192b1.zip`, "RKIVE.EXE", "rkv", "D:RKIVE {out} {in}",
 			dosVariant{"mf1", "D:RKIVE -mf1 {out} {in}"},
 			dosVariant{"mb1", "D:RKIVE -mb1 {out} {in}"},
-		),
-		std("sar", `dos\sar\sar1.zip`, "SAR.EXE", "sar", "D:SAR a {out} {in}"),
-		std("sky", `dos\sky\sky115.zip`, "SKY.EXE", "sky", "D:SKY a {out} {in}"),
-		std("sqz", `dos\sqz\sqz1084.zip`, "SQZ.EXE", "sqz", "D:SQZ a {out} {in}"),
+		), "D:RKIVE -mf1 -r {out} *.*"),
+		withNested(std("sar", `dos\sar\sar1.zip`, "SAR.EXE", "sar", "D:SAR a {out} {in}"), "D:SAR a {out} {relfiles}"),
+		withNested(std("sky", `dos\sky\sky115.zip`, "SKY.EXE", "sky", "D:SKY a {out} {in}"), "D:SKY a -r {out} *.*"),
+		withNested(std("sqz", `dos\sqz\sqz1084.zip`, "SQZ.EXE", "sqz", "D:SQZ a {out} {in}"), "D:SQZ a /sp0 {out} *.*"),
 		{
 			fmtID: "tsc", zipRel: `dos\tsc\tscomp.zip`, exeName: "TSCOMP.EXE", ext: "tsc",
 			singleOnly: true, matchMode: "basename",
 			variants: []dosVariant{{tag: "def", cmdTemplate: "D:TSCOMP {in} {out}"}},
 		},
-		std("uc", `dos\uc\uc237b.zip`, "UC.EXE", "uc2", "D:UC a {out} {in}"),
-		std("x", `dos\x\x1dos95a.zip`, "X1DOS.EXE", "x", "D:X1DOS a {out} {in}"),
-		std("yac", `dos\yac\yac102.zip`, "YAC.EXE", "yac", "D:YAC a {out} {in}"),
+		withNested(std("uc", `dos\uc\uc237b.zip`, "UC.EXE", "uc2", "D:UC a {out} {in}"), "D:UC a -s {out} *.*"),
+		withNested(std("x", `dos\x\x1dos95a.zip`, "X1DOS.EXE", "x", "D:X1DOS a {out} {in}"), "D:X1DOS ar {out} *.*"),
+		withNested(std("yac", `dos\yac\yac102.zip`, "YAC.EXE", "yac", "D:YAC a {out} {in}"), "D:YAC a -r {out} *.*"),
 		std("zar", `dos\zar\zip_ar26.zip`, "ZIP.EXE", "zar", "D:ZIP {out} {in}"),
-		std("zet", `dos\zet\zet010.zip`, "ZET.EXE", "zet", "D:ZET a {out} {in}"),
+		withNested(std("zet", `dos\zet\zet010.zip`, "ZET.EXE", "zet", "D:ZET a {out} {in}"),
+			"D:ZET a -rp {out}",
+			dosVariant{"nested-solid", "D:ZET a -rp -g {out}"},
+		),
 		std("zpk", `dos\zpk\ZILITE.ZIP`, "PACK.EXE", "zpk", "D:PACK a {out} {in}"),
 	}
 }
@@ -259,24 +296,83 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 	}
 
 	type expectedArc struct {
-		subDir  string
-		outFile string
-		variant string
-		profile string
+		subDir    string
+		outFile   string
+		variant   string
+		profile   string
+		matchMode string
 	}
 	var expected []expectedArc
 	var bat bytes.Buffer
 	bat.WriteString("@echo off\r\n")
 
 	jobIdx := 0
+	// Schedule nested subdirectory jobs FIRST so slow DOSBox archivers always finish
+	// their nested subdirectory archives before any large flat profiles.
+	for _, nv := range sp.nestedVariants {
+		pn := sp.nestedProfile
+		if pn == "" {
+			pn = "multi_nested"
+		}
+		matchMode := sp.nestedMatch
+		if matchMode == "" {
+			matchMode = "exact"
+		}
+		prof := profiles[pn]
+		jobIdx++
+		subName := fmt.Sprintf("J%02d", jobIdx)
+		subDir := filepath.Join(workDir, subName)
+		matDir := subDir
+		if sp.nestedSubRoot != "" {
+			matDir = filepath.Join(subDir, sp.nestedSubRoot)
+		}
+		if _, err := prof.WriteToDir(matDir); err != nil {
+			continue
+		}
+		outName := fmt.Sprintf("OUT.%s", strings.ToUpper(sp.ext))
+		outArg := outName
+		if sp.fmtID == "sqz" {
+			outArg = "OUT"
+		}
+		relDOS := make([]string, len(prof.Files))
+		for i, pf := range prof.Files {
+			relDOS[i] = strings.ReplaceAll(pf.RelPath, "/", `\`)
+		}
+		tmpl := nv.cmdTemplate
+		var cmdBlock string
+		if strings.HasPrefix(tmpl, "{eachfile:") && strings.HasSuffix(tmpl, "}") {
+			inner := tmpl[len("{eachfile:") : len(tmpl)-1]
+			var lines []string
+			for _, rf := range relDOS {
+				l := strings.ReplaceAll(inner, "{file}", rf)
+				l = strings.ReplaceAll(l, "{out}", outArg)
+				l = strings.ReplaceAll(l, "{job}", subName)
+				lines = append(lines, l)
+			}
+			cmdBlock = strings.Join(lines, "\r\n")
+		} else {
+			cmdBlock = strings.ReplaceAll(tmpl, "{out}", outArg)
+			cmdBlock = strings.ReplaceAll(cmdBlock, "{job}", subName)
+			cmdBlock = strings.ReplaceAll(cmdBlock, "{relfiles}", strings.Join(relDOS, " "))
+		}
+		fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, cmdBlock)
+		expected = append(expected, expectedArc{
+			subDir:    subDir,
+			outFile:   outName,
+			variant:   "dos-" + nv.tag,
+			profile:   pn,
+			matchMode: matchMode,
+		})
+	}
+
 	for _, v := range sp.variants {
 		for _, pn := range profList {
 			// For secondary variants, pack 3 representative profiles (ascii, highly_comp, multi_flat) to stay fast
 			if v.tag != sp.variants[0].tag && pn != "ascii_text" && pn != "highly_compressible" && pn != "multi_flat" {
 				continue
 			}
-			// Keep ACB / RKV / ERI / ARHANGEL fast on large payloads (DOSBox emulated CPU!)
-			if (sp.fmtID == "acb" || sp.fmtID == "rkv" || sp.fmtID == "eri" || sp.fmtID == "arhangel" || sp.fmtID == "hap" || sp.fmtID == "ha") &&
+			// Keep slow emulated DOS compressors fast on large payloads (DOSBox emulated CPU!)
+			if (sp.fmtID == "acb" || sp.fmtID == "amg" || sp.fmtID == "arh" || sp.fmtID == "rkv" || sp.fmtID == "eri" || sp.fmtID == "arhangel" || sp.fmtID == "hap" || sp.fmtID == "ha" || sp.fmtID == "sky") &&
 				(pn == "highly_compressible" || pn == "binary_structured") {
 				continue
 			}
@@ -309,10 +405,11 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 
 			fmt.Fprintf(&bat, "E:\r\ncd \\%s\r\n%s\r\n", subName, line)
 			expected = append(expected, expectedArc{
-				subDir:  subDir,
-				outFile: outName,
-				variant: "dos-" + v.tag,
-				profile: pn,
+				subDir:    subDir,
+				outFile:   outName,
+				variant:   "dos-" + v.tag,
+				profile:   pn,
+				matchMode: sp.matchMode,
 			})
 		}
 	}
@@ -381,7 +478,7 @@ func runOneDOSBoxArchiver(sp dosToolSpec, uniDir, toolsRoot, stageRoot, dosboxPa
 				PayloadProfile: exp.profile,
 				OriginalName:   origName,
 				Headerless:     sp.headerless,
-				MatchMode:      sp.matchMode,
+				MatchMode:      exp.matchMode,
 				ExpectedFiles:  profiles[exp.profile].ExpectedMap(),
 			},
 		})

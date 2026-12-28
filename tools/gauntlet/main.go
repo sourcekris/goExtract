@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	_ "github.com/sourcekris/goExtract/formats/all"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -99,10 +100,21 @@ func printStats(corpusDir string) error {
 	}
 	bySrc := make(map[string]int)
 	byFmt := make(map[string]int)
+	byFmtNested := make(map[string]int)
+	nestedTotal := 0
 	for _, e := range cs.Entries() {
 		bySrc[e.Source]++
 		if e.ExpectedKind == "native" {
 			byFmt[e.ExpectedFormat]++
+			if e.MatchMode == "exact" || e.MatchMode == "suffix" {
+				for k := range e.ExpectedFiles {
+					if strings.Contains(k, "/") {
+						byFmtNested[e.ExpectedFormat]++
+						nestedTotal++
+						break
+					}
+				}
+			}
 		}
 	}
 	fmt.Printf("Total corpus entries: %d\n\nBy source:\n", len(cs.Entries()))
@@ -114,15 +126,19 @@ func printStats(corpusDir string) error {
 	for _, s := range srcs {
 		fmt.Printf("  %-22s %d\n", s, bySrc[s])
 	}
-	var covered, missing []string
+	var covered, missing, nestedCovered []string
 	for _, f := range format.All() {
 		if byFmt[f.ID()] > 0 {
 			covered = append(covered, f.ID())
 		} else {
 			missing = append(missing, f.ID())
 		}
+		if byFmtNested[f.ID()] > 0 {
+			nestedCovered = append(nestedCovered, f.ID())
+		}
 	}
 	fmt.Printf("\nNative format coverage: %d / %d\n", len(covered), len(format.All()))
+	fmt.Printf("Subdirectory-verified formats: %d (%d nested archives with exact/suffix path+SHA-256 verification)\n", len(nestedCovered), nestedTotal)
 	if len(missing) > 0 {
 		fmt.Printf("Missing formats (%d): %v\n", len(missing), missing)
 	}

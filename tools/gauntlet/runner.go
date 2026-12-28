@@ -370,6 +370,40 @@ func verifyExtracted(e ManifestEntry, got map[string]ExpectedFile) error {
 		}
 		return nil
 
+	case "suffix":
+		// Strict subdirectory suffix match: requires the full relative path (including
+		// all parent subdirectories) to match as either an exact path or "/<relpath>"
+		// suffix (for archivers like ACB/DWC/MDCD that prepend the working directory).
+		if len(e.ExpectedFiles) == 0 {
+			if len(got) == 0 {
+				return fmt.Errorf("extracted 0 files")
+			}
+			return nil
+		}
+		gotLower := make(map[string]ExpectedFile, len(got))
+		for gp, gf := range got {
+			gotLower[strings.ToLower(strings.TrimLeft(gp, "/"))] = gf
+		}
+		for wp, wf := range e.ExpectedFiles {
+			wantRel := strings.ToLower(strings.TrimLeft(wp, "/"))
+			wantSuf := "/" + wantRel
+			matched := false
+			for gp, gf := range gotLower {
+				if gp == wantRel || strings.HasSuffix(gp, wantSuf) {
+					if gf.SHA256 != wf.SHA256 {
+						return fmt.Errorf("file %q (matched %q) SHA-256 mismatch (got len=%d %s, want len=%d %s)",
+							wp, gp, gf.Size, gf.SHA256[:12], wf.Size, wf.SHA256[:12])
+					}
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return fmt.Errorf("missing expected nested path suffix %q (got %d files)", wp, len(got))
+			}
+		}
+		return nil
+
 	default: // "exact" (case-insensitive normalized path)
 		if len(e.ExpectedFiles) == 0 {
 			if len(got) == 0 {

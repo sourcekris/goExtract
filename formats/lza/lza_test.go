@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
@@ -121,5 +122,72 @@ func TestLZACorruptionAndTruncation(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestLZAV2NestedDirectories(t *testing.T) {
+	f := &Format{}
+	// Build a minimal ChiefLZA v2 archive with directory "SUBA" (e[0]=1, id=1, parent=0)
+	// and stored file "ALPHA.TXT" (e[0]=0, parent=1) inside SUBA.
+	encodeName := func(s string) []byte {
+		b := make([]byte, len(s))
+		for i := 0; i < len(s); i++ {
+			b[i] = s[i] + byte(i+4)
+		}
+		return b
+	}
+	payload := []byte("nested lza file")
+	dirName := encodeName("SUBA")
+	fileName := encodeName("ALPHA.TXT")
+	nameBytes := append(dirName, fileName...)
+
+	hdr := make([]byte, lzaV2DirOffset)
+	copy(hdr[:13], lzaV2Magic[:])
+	binary.LittleEndian.PutUint32(hdr[0x17:0x1B], 2)
+	binary.LittleEndian.PutUint32(hdr[0x23:0x27], uint32(len(nameBytes)))
+
+	dirEnt := make([]byte, lzaV2EntrySize)
+	dirEnt[0] = 1
+	binary.LittleEndian.PutUint16(dirEnt[0x01:0x03], 1)
+	dirEnt[0x23] = byte(len(dirName))
+	dirEnt[0x28] = 1
+
+	fileEnt := make([]byte, lzaV2EntrySize)
+	fileEnt[0] = 0
+	binary.LittleEndian.PutUint16(fileEnt[0x01:0x03], 1) // parent = entry 1 ("SUBA")
+	binary.LittleEndian.PutUint32(fileEnt[0x0F:0x13], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(fileEnt[0x13:0x17], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(fileEnt[0x1F:0x23], crc32.ChecksumIEEE(payload))
+	fileEnt[0x23] = byte(len(fileName))
+	fileEnt[0x28] = lzaMethodStore
+
+	var buf bytes.Buffer
+	buf.Write(hdr)
+	buf.Write(dirEnt)
+	buf.Write(fileEnt)
+	buf.Write(nameBytes)
+	buf.Write(payload)
+	data := buf.Bytes()
+
+	r := bytes.NewReader(data)
+	entries, err := f.List(r, int64(len(data)), format.ExtractOptions{})
+	if err != nil || len(entries) != 2 || !entries[0].IsDir || entries[0].Name != "SUBA" || entries[1].IsDir || entries[1].Name != "SUBA/ALPHA.TXT" {
+		t.Fatalf("List = (%+v, %v)", entries, err)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	hasDir := false
+	for _, e := range sink.Order {
+		if e.IsDir && e.Name == "SUBA" {
+			hasDir = true
+		}
+	}
+	if !hasDir {
+		t.Fatalf("missing directory entry SUBA in sink.Order=%+v", sink.Order)
+	}
+	if string(sink.Files["SUBA/ALPHA.TXT"]) != string(payload) {
+		t.Fatalf("SUBA/ALPHA.TXT = %q, want %q", sink.Files["SUBA/ALPHA.TXT"], payload)
 	}
 }

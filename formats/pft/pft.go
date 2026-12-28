@@ -22,6 +22,7 @@ const (
 	pftTagFile      = 0x0A
 	pftTagData      = 0x14
 	pftTagEndMember = 0x1E
+	pftTagDir       = 0x64
 	pftTagEOF       = 0x00
 
 	pftMethodStore = 0x00
@@ -46,6 +47,7 @@ func (f *Format) Headerless() bool     { return false }
 
 type pftMember struct {
 	name     string
+	isDir    bool
 	origSize uint32
 	compSize uint32
 	modTime  time.Time
@@ -71,6 +73,7 @@ func parsePFT(r io.ReaderAt, size int64) ([]pftMember, error) {
 	}
 
 	var members []pftMember
+	curDir := ""
 	off := int64(pftArchiveHeaderSize)
 	sawEOF := false
 
@@ -83,6 +86,38 @@ func parsePFT(r io.ReaderAt, size int64) ([]pftMember, error) {
 		if tag[0] == pftTagEOF {
 			sawEOF = true
 			break
+		}
+		if tag[0] == pftTagDir {
+			if off+1 > size {
+				return nil, errors.New("pft: truncated directory length")
+			}
+			var dlBuf [1]byte
+			if _, err := r.ReadAt(dlBuf[:], off); err != nil {
+				return nil, err
+			}
+			off++
+			dirLen := int(dlBuf[0])
+			if dirLen == 0 || off+int64(dirLen) > size {
+				return nil, errors.New("pft: truncated directory name")
+			}
+			dirBuf := make([]byte, dirLen)
+			if _, err := r.ReadAt(dirBuf, off); err != nil {
+				return nil, err
+			}
+			off += int64(dirLen)
+			for _, c := range dirBuf {
+				if c < 0x20 || c > 0x7E {
+					return nil, fmt.Errorf("pft: invalid directory character 0x%02X", c)
+				}
+			}
+			curDir = strings.Trim(strings.ReplaceAll(strings.TrimSpace(string(dirBuf)), "\\", "/"), "/")
+			if curDir != "" {
+				members = append(members, pftMember{
+					name:  curDir,
+					isDir: true,
+				})
+			}
+			continue
 		}
 		if tag[0] != pftTagFile {
 			return nil, fmt.Errorf("pft: unexpected record tag 0x%02X at offset %d", tag[0], off-1)
@@ -114,6 +149,9 @@ func parsePFT(r io.ReaderAt, size int64) ([]pftMember, error) {
 		name := strings.TrimLeft(strings.ReplaceAll(strings.TrimSpace(string(rawName)), "\\", "/"), "/")
 		if name == "" {
 			return nil, errors.New("pft: empty member filename")
+		}
+		if curDir != "" && !strings.Contains(name, "/") {
+			name = curDir + "/" + name
 		}
 
 		meta := buf[nameLen:]
@@ -194,6 +232,13 @@ func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]
 	}
 	out := make([]format.Entry, 0, len(members))
 	for _, m := range members {
+		if m.isDir {
+			out = append(out, format.Entry{
+				Name:  m.name,
+				IsDir: true,
+			})
+			continue
+		}
 		out = append(out, format.Entry{
 			Name:           m.name,
 			Size:           int64(m.origSize),
@@ -213,6 +258,15 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		return err
 	}
 	for _, m := range members {
+		if m.isDir {
+			if err := sink.WriteEntry(format.Entry{
+				Name:  m.name,
+				IsDir: true,
+			}, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := archiveutil.CheckOutputSize(int64(m.origSize), 0); err != nil {
 			return fmt.Errorf("pft: %s: %w", m.name, err)
 		}

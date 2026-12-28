@@ -112,16 +112,24 @@ func runGenWSL(corpusDir string) error {
 		})
 	}
 
-	// 4. NuLib2 (nufx) — real Apple II ShrinkIt (.shk: LZW/2 & Store)
-	for _, pn := range flatNames {
+	// 4. NuLib2 (nufx) — real Apple II ShrinkIt (.shk: LZW/2 & Store, flat & recursive nested)
+	for _, pn := range allMulti {
+		addFlags := "a"
+		storeFlags := "au"
+		matchMode := "basename"
+		if pn == "multi_nested" {
+			addFlags = "ar"
+			storeFlags = "aur"
+			matchMode = "exact"
+		}
 		jobs = append(jobs,
 			jobSpec{
-				file: fmt.Sprintf("nufx_lzw_%s.shk", pn), fmtID: "nufx", kind: "native", variant: "nulib2-lzw2", profile: pn, matchMode: "basename",
-				cmd: fmt.Sprintf(`cd "%s/%s" && nulib2 a "%s/nufx_lzw_%s.shk" * >/dev/null 2>&1 || true`, wPay, pn, wOut, pn),
+				file: fmt.Sprintf("nufx_lzw_%s.shk", pn), fmtID: "nufx", kind: "native", variant: "nulib2-lzw2", profile: pn, matchMode: matchMode,
+				cmd: fmt.Sprintf(`cd "%s/%s" && nulib2 %s "%s/nufx_lzw_%s.shk" * >/dev/null 2>&1 || true`, wPay, pn, addFlags, wOut, pn),
 			},
 			jobSpec{
-				file: fmt.Sprintf("nufx_store_%s.shk", pn), fmtID: "nufx", kind: "native", variant: "nulib2-store", profile: pn, matchMode: "basename",
-				cmd: fmt.Sprintf(`cd "%s/%s" && nulib2 au "%s/nufx_store_%s.shk" * >/dev/null 2>&1 || true`, wPay, pn, wOut, pn),
+				file: fmt.Sprintf("nufx_store_%s.shk", pn), fmtID: "nufx", kind: "native", variant: "nulib2-store", profile: pn, matchMode: matchMode,
+				cmd: fmt.Sprintf(`cd "%s/%s" && nulib2 %s "%s/nufx_store_%s.shk" * >/dev/null 2>&1 || true`, wPay, pn, storeFlags, wOut, pn),
 			},
 		)
 	}

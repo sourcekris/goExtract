@@ -123,7 +123,6 @@ func runGenWin32(corpusDir, uniDir string) error {
 
 	added := 0
 	singleNames := []string{"tiny", "ascii_text", "highly_compressible", "binary_structured", "incompressible"}
-	flatNames := []string{"tiny", "ascii_text", "highly_compressible", "binary_structured", "incompressible", "multi_flat"}
 	multiNames := []string{"tiny", "ascii_text", "highly_compressible", "binary_structured", "incompressible", "multi_flat", "multi_nested"}
 
 	packAndAdd := func(fmtID, variant, profile, matchMode, outName string, fn func(dir string) error) {
@@ -165,13 +164,20 @@ func runGenWin32(corpusDir, uniDir string) error {
 				return runWin32Cmd(dir, 15*time.Second, exe, "-a", f, "out.caz")
 			})
 		}
+		packAndAdd("caz", "cazipxp-nested", "multi_nested", "exact", "out.caz", func(dir string) error {
+			return runWin32Cmd(dir, 15*time.Second, exe, "-a", "-r", "*", "out.caz")
+		})
 	}
 
 	// 2. IMP (imp112: -0 Store, -1 LZ77, -2 BWT, -1 -mm Multimedia)
 	if exe, ok := exes["imp"]; ok {
 		fmt.Println("  [win32] packing imp...")
-		for _, pn := range flatNames {
+		for _, pn := range multiNames {
 			files := fileList(profiles[pn])
+			matchMode := "basename"
+			if pn == "multi_nested" {
+				matchMode = "exact"
+			}
 			for _, m := range []struct {
 				tag   string
 				flags []string
@@ -181,10 +187,14 @@ func runGenWin32(corpusDir, uniDir string) error {
 				{"bwt", []string{"-2", "-g"}},
 				{"mm", []string{"-1", "-mm", "-g"}},
 			} {
-				packAndAdd("imp", "imp-"+m.tag, pn, "basename", "out.imp", func(dir string) error {
+				packAndAdd("imp", "imp-"+m.tag, pn, matchMode, "out.imp", func(dir string) error {
 					args := append([]string{"a"}, m.flags...)
-					args = append(args, "out.imp")
-					args = append(args, files...)
+					if pn == "multi_nested" {
+						args = append(args, "-r", "-pl", "out.imp", "*.*")
+					} else {
+						args = append(args, "out.imp")
+						args = append(args, files...)
+					}
 					return runWin32Cmd(dir, 8*time.Second, exe, args...)
 				})
 			}
@@ -194,9 +204,16 @@ func runGenWin32(corpusDir, uniDir string) error {
 	// 3. ChiefLZ (lza multi-file & lzz single-file)
 	if exe, ok := exes["lza"]; ok {
 		fmt.Println("  [win32] packing lza/lzz...")
-		for _, pn := range flatNames {
+		for _, pn := range multiNames {
 			files := fileList(profiles[pn])
-			packAndAdd("lza", "chieflz-v2", pn, "basename", "out.lza", func(dir string) error {
+			matchMode := "basename"
+			if pn == "multi_nested" {
+				matchMode = "exact"
+			}
+			packAndAdd("lza", "chieflz-v2", pn, matchMode, "out.lza", func(dir string) error {
+				if pn == "multi_nested" {
+					return runWin32Cmd(dir, 6*time.Second, exe, "out.lza", "*.*", "/A", "/R")
+				}
 				args := []string{"out.lza"}
 				args = append(args, files...)
 				args = append(args, "/A")
@@ -233,10 +250,11 @@ func runGenWin32(corpusDir, uniDir string) error {
 				{"solid", []string{"a", "-m2", "-s", "-r"}},
 			} {
 				packAndAdd("sqx", "sqc-"+m.tag, pn, matchMode, "out.sqx", func(dir string) error {
-					args := append(append([]string(nil), m.args...), "-bp"+dir, "out.sqx", "*.*")
+					target := "*.*"
 					if pn == "multi_nested" {
-						args = append(append([]string(nil), m.args...), "-bp"+dir, "out.sqx", "*")
+						target = "*"
 					}
+					args := append(append([]string(nil), m.args...), "-bp", dir, "out.sqx", target)
 					return runWin32Cmd(dir, 8*time.Second, exe, args...)
 				})
 			}

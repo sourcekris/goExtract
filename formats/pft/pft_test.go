@@ -3,7 +3,9 @@ package pft
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
@@ -88,5 +90,57 @@ func TestPFTCorruptionAndTruncation(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+func TestPFTSubdirectoryRecords(t *testing.T) {
+	f := &Format{}
+	writeFile := func(buf *bytes.Buffer, name string, payload []byte) {
+		buf.WriteByte(pftTagFile)
+		buf.WriteByte(byte(len(name)))
+		buf.WriteString(name)
+		var meta [18]byte
+		binary.LittleEndian.PutUint32(meta[0:4], uint32(len(payload)))
+		binary.LittleEndian.PutUint32(meta[8:12], crc32.ChecksumIEEE(payload))
+		meta[12] = pftMethodStore
+		meta[13] = pftTagData
+		binary.LittleEndian.PutUint32(meta[14:18], uint32(len(payload)))
+		buf.Write(meta[:])
+		buf.Write(payload)
+		buf.WriteByte(pftTagEndMember)
+	}
+
+	var arc bytes.Buffer
+	arc.Write([]byte{0x00, 'P', 0x00, 0x14, 0x43, 0x53, 0x43, 0x53, 0x01})
+	writeFile(&arc, "ROOT.TXT", []byte("root"))
+	arc.WriteByte(pftTagDir)
+	arc.WriteByte(byte(len(`SUBA\`)))
+	arc.WriteString(`SUBA\`)
+	writeFile(&arc, "SAME.TXT", []byte("in suba"))
+	arc.WriteByte(pftTagDir)
+	arc.WriteByte(byte(len(`SUBB\DEEP\`)))
+	arc.WriteString(`SUBB\DEEP\`)
+	writeFile(&arc, "SAME.TXT", []byte("in deep"))
+	arc.WriteByte(pftTagEOF)
+
+	data := arc.Bytes()
+	r := bytes.NewReader(data)
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract error: %v", err)
+	}
+	dirs := map[string]bool{}
+	for _, e := range sink.Order {
+		if e.IsDir {
+			dirs[e.Name] = true
+		}
+	}
+	if !dirs["SUBA"] || !dirs["SUBB/DEEP"] {
+		t.Fatalf("missing dirs in %v", dirs)
+	}
+	if string(sink.Files["ROOT.TXT"]) != "root" ||
+		string(sink.Files["SUBA/SAME.TXT"]) != "in suba" ||
+		string(sink.Files["SUBB/DEEP/SAME.TXT"]) != "in deep" {
+		t.Fatalf("unexpected files: %v", sink.Files)
 	}
 }
