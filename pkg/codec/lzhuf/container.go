@@ -83,8 +83,41 @@ func parseExtendedHeaders(r io.ReaderAt, size int64, startOff int64, firstSize u
 	return extBytes, extFile, extDir, extTime, nil
 }
 
-// ParseLHAMembers parses LHA-family level-0, level-1, and level-2 member headers
-// whose 5-byte method IDs are accepted by acceptMethod.
+func parseExtendedHeaders32(r io.ReaderAt, size int64, startOff int64, firstSize uint32, maxEnd int64) (extBytes int64, extFile, extDir string, extTime time.Time, err error) {
+	pos := startOff
+	nextSize := int64(firstSize)
+	for nextSize > 0 {
+		if nextSize < 5 || pos+nextSize > maxEnd || pos+nextSize > size {
+			return 0, "", "", time.Time{}, fmt.Errorf("lha: invalid level-3 extended header size %d at offset %d", nextSize, pos)
+		}
+		buf := make([]byte, nextSize)
+		if _, err := r.ReadAt(buf, pos); err != nil {
+			return 0, "", "", time.Time{}, err
+		}
+		extType := buf[0]
+		payload := buf[1 : nextSize-4]
+		switch extType {
+		case 0x01: // filename
+			extFile = strings.TrimSpace(string(bytes.TrimRight(payload, "\x00")))
+		case 0x02: // directory
+			extDir = cleanExtPath(payload)
+		case 0x54: // UNIX timestamp
+			if len(payload) >= 4 {
+				ts := binary.LittleEndian.Uint32(payload[0:4])
+				if ts > 0 {
+					extTime = time.Unix(int64(ts), 0).UTC()
+				}
+			}
+		}
+		extBytes += nextSize
+		pos += nextSize
+		nextSize = int64(binary.LittleEndian.Uint32(buf[nextSize-4:]))
+	}
+	return extBytes, extFile, extDir, extTime, nil
+}
+
+// ParseLHAMembers parses LHA-family level-0, level-1, level-2, and level-3
+// member headers whose 5-byte method IDs are accepted by acceptMethod.
 func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) ([]Member, error) {
 	var members []Member
 	var off int64
@@ -144,7 +177,7 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 
 			fnLen := int(hdr[19])
 			if hlev == 0 {
-				if fnLen == 0 || int64(20+fnLen) > hdrSize {
+				if (fnLen == 0 && method != "-lhd-") || int64(20+fnLen) > hdrSize {
 					return nil, fmt.Errorf("lha: invalid level-0 filename length %d", fnLen)
 				}
 			} else {
@@ -153,7 +186,12 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 				}
 			}
 
-			fnBytes := bytes.TrimRight(hdr[20:20+fnLen], "\x00")
+			// Amiga/MorphOS LhA stores a NUL-separated file comment inside the
+			// filename field (filename\x00comment), so stop at the first NUL byte.
+			fnBytes := hdr[20 : 20+fnLen]
+			if nul := bytes.IndexByte(fnBytes, 0); nul >= 0 {
+				fnBytes = fnBytes[:nul]
+			}
 			if !isPrintableASCII(fnBytes) {
 				return nil, fmt.Errorf("lha: non-printable filename at offset %d", off)
 			}
@@ -213,11 +251,17 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 			}
 
 			name = finalizeMemberName(name)
-			if name == "" {
-				return nil, fmt.Errorf("lha: empty filename at offset %d", off)
-			}
 			if dataOff+packed > size {
 				return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
+			}
+			if name == "" {
+				// OSK and Unix LHa 1.14i emit level-0 -lhd- headers with an empty
+				// filename for the root directory; skip them cleanly.
+				if hlev == 0 && method == "-lhd-" && packed == 0 {
+					off = dataOff
+					continue
+				}
+				return nil, fmt.Errorf("lha: empty filename at offset %d", off)
 			}
 
 			isDir := method == "-lhd-" || (hdr[17]&0x10) != 0
@@ -241,6 +285,12 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 				return nil, fmt.Errorf("lha: truncated level-2 header at offset %d", off)
 			}
 			totalHdrSize := int64(binary.LittleEndian.Uint16(peek[0:2]))
+			osID := peek[23]
+			// OS-9/68k LHa 2.01 writes the remainder length (excluding the 2-byte
+			// header-size field itself), making totalHdrSize 2 bytes too short.
+			if osID == 'K' {
+				totalHdrSize += 2
+			}
 			if totalHdrSize < 26 || off+totalHdrSize > size {
 				return nil, fmt.Errorf("lha: invalid level-2 header size %d at offset %d", totalHdrSize, off)
 			}
@@ -248,7 +298,6 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 			orig := int64(binary.LittleEndian.Uint32(peek[11:15]))
 			unixTS := binary.LittleEndian.Uint32(peek[15:19])
 			crcVal := binary.LittleEndian.Uint16(peek[21:23])
-			osID := peek[23]
 			nextExt := binary.LittleEndian.Uint16(peek[24:26])
 
 			var modTime time.Time
@@ -292,6 +341,72 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 				IsDir:       isDir,
 				DataOffset:  dataOff,
 				HeaderLevel: 2,
+			})
+			off = dataOff + packed
+
+		case 3:
+			if off+32 > size {
+				return nil, fmt.Errorf("lha: truncated level-3 header at offset %d", off)
+			}
+			var base [32]byte
+			if _, err := r.ReadAt(base[:], off); err != nil {
+				return nil, err
+			}
+			if wordSize := binary.LittleEndian.Uint16(base[0:2]); wordSize != 4 {
+				return nil, fmt.Errorf("lha: unsupported level-3 word size %d at offset %d", wordSize, off)
+			}
+			packed := int64(binary.LittleEndian.Uint32(base[7:11]))
+			orig := int64(binary.LittleEndian.Uint32(base[11:15]))
+			unixTS := binary.LittleEndian.Uint32(base[15:19])
+			crcVal := binary.LittleEndian.Uint16(base[21:23])
+			osID := base[23]
+			totalHdrSize := int64(binary.LittleEndian.Uint32(base[24:28]))
+			firstExt := binary.LittleEndian.Uint32(base[28:32])
+			if totalHdrSize < 32 || totalHdrSize > 1<<20 || off+totalHdrSize > size {
+				return nil, fmt.Errorf("lha: invalid level-3 header size %d at offset %d", totalHdrSize, off)
+			}
+
+			var modTime time.Time
+			if unixTS > 0 {
+				modTime = time.Unix(int64(unixTS), 0).UTC()
+			}
+			_, extFile, extDir, extTime, err := parseExtendedHeaders32(r, size, off+32, firstExt, off+totalHdrSize)
+			if err != nil {
+				return nil, err
+			}
+			if !extTime.IsZero() {
+				modTime = extTime
+			}
+			name := extFile
+			if extDir != "" {
+				if name != "" {
+					name = extDir + "/" + name
+				} else {
+					name = extDir
+				}
+			}
+			name = finalizeMemberName(name)
+			if name == "" {
+				return nil, fmt.Errorf("lha: empty level-3 filename at offset %d", off)
+			}
+			dataOff := off + totalHdrSize
+			if dataOff+packed > size {
+				return nil, fmt.Errorf("lha: entry %q data exceeds archive bounds", name)
+			}
+
+			isDir := method == "-lhd-"
+			members = append(members, Member{
+				Method:      method,
+				Name:        name,
+				PackedSize:  packed,
+				OrigSize:    orig,
+				ModTime:     modTime,
+				CRC16:       crcVal,
+				HasCRC:      !isDir,
+				OSID:        osID,
+				IsDir:       isDir,
+				DataOffset:  dataOff,
+				HeaderLevel: 3,
 			})
 			off = dataOff + packed
 
@@ -397,12 +512,24 @@ func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
 		if _, err := io.Copy(&out, sr); err != nil {
 			return err
 		}
+	case "-lzs-":
+		if err := DecodeLZS(sr, &out, m.OrigSize); err != nil {
+			return err
+		}
 	case "-lz5-":
 		if err := DecodeLZ5(sr, &out, m.OrigSize); err != nil {
 			return err
 		}
 	case "-lh1-", "-lZ1-":
 		if err := DecodeLH1(sr, &out, m.OrigSize); err != nil {
+			return err
+		}
+	case "-lh2-":
+		if err := DecodeLH2(sr, &out, m.OrigSize); err != nil {
+			return err
+		}
+	case "-lh3-":
+		if err := DecodeLH3(sr, &out, m.OrigSize); err != nil {
 			return err
 		}
 	case "-lh4-":
@@ -419,6 +546,10 @@ func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
 		}
 	case "-lh7-":
 		if err := DecodeLH5x(sr, &out, m.OrigSize, VariantLH7, 0x20, false); err != nil {
+			return err
+		}
+	case "-lhx-":
+		if err := DecodeLH5x(sr, &out, m.OrigSize, VariantLHX, 0x20, false); err != nil {
 			return err
 		}
 	default:

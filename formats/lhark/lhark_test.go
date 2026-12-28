@@ -305,3 +305,73 @@ func TestLHiceLH1Support(t *testing.T) {
 		t.Fatalf("ICE.TXT = %q, want %q", sink.Files["ICE.TXT"], want)
 	}
 }
+
+func TestLHALevel3QuirksAndRareMethods(t *testing.T) {
+	f := &lhark.Format{}
+
+	t.Run("OS2_Level3_Subdir", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/2Jh0M3JSNFlgAKembf8FJgZGIx8GRgY2EEi71lZGRgYGHkYGBiYikuTUjKL/osyMDDUMzBsYGRAA2iG8cEMC4UZ1rYUbJgIkmEQyoiAoQa6fCADGRgYXk0DGTrd0CgOZijrBJA4o4erj4+/XkhECE7TFaCmg4zwWXXLD8TOSM3JyVcozy/KSVHk5WIABAAA//+gGQLyDwEAAA==")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(h3_subdir) error: %v", err)
+		}
+		if got := string(sink.Files["subdir/subdir2/HELLO.TXT"]); got != "hello world!\r\n" {
+			t.Fatalf("subdir/subdir2/HELLO.TXT = %q", got)
+		}
+	})
+
+	t.Run("OSK_Level2_OffBy2_Subdir", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/zJk0M3JSNFlgIILCjo+CkwMDN6sDAH7/7MzBIIEuRiYikuTUjKL/jMzMDIwWBKhRQiuBUIZQbQ6gbQa6PIwMDCAcEK/rbcCU8V0kFZ1BpxaeRgYM1JzcvL1SipKGBjATIXy/KKcFC4GQAAAAP//fRmDN78AAAA=")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(osk h2_subdir) error: %v", err)
+		}
+		if got := string(sink.Files["subdir/subdir2/hello.txt"]); got != "hello world\n" {
+			t.Fatalf("subdir/subdir2/hello.txt = %q", got)
+		}
+	})
+
+	t.Run("OSK_Level0_EmptyDirSkip", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/1KboZuTkaLLAAcPbQRAlDfDBQUdHxDe/x/EJ1adPq9uToaBLg8DAwMPWJ2ijQIDZ0ZqTk6+XklFScV0b4aEfltvEFYHy4OlFMrzi3JSuBgAAQAA//8OPy2DjgAAAA==")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(osk h0_subdir) error: %v", err)
+		}
+		if got := string(sink.Files["hello.txt"]); got != "hello world\n" {
+			t.Fatalf("hello.txt = %q", got)
+		}
+	})
+
+	t.Run("MorphOS_NulCommentFilename", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/3Jk0M3JMNCVZWBgAGEDlsdRDAzauakliSmJJYl6JRUlDCEZmcUKmcUKiQrJ+bm5qXklCvl5CiUZqQppmTmpejsuIuRBAgrlmSUZCjADuBgAAQAA//8gXCBtYQAAAA==")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(morphos h0_metadata) error: %v", err)
+		}
+		if len(sink.Files["metadata.txt"]) != 29 {
+			t.Fatalf("metadata.txt len = %d, want 29", len(sink.Files["metadata.txt"]))
+		}
+	})
+
+	t.Run("Method_LH2_DynamicHuffman", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/wBhBZ76UAAtbGgyLRAFAAAlCwAAm+6LYSACV9FNBwBGtgMAAA4AAUxJQ0VOU0UuTUlUGwBBJWofRU3W1wGVOyxFTdbXAZU7LEVN1tcBBgAA0J4IAAAYLCnyCIbw7wgWk++ZG+nV7MQz287NBzM0PTbaK+A41aWzoXfb6fXGuEtZ3gO5uUX4DOxZOqKundyMu1bFKLhjLPry0KcKooSqYaSabHJhJasJxR8IlUznysR0oVSdmgvj5T2pOWKCZmj9ZcG6JeJW0V2KaJxnbeiVpYKVRlYFT1+uRruycNllmAtDjqeY8KVZo2QvA9w7e+RSGemXB7AJM53ExXC0F5GrArqSOyaDc1NEiSNALSM/eel/SiDwzBJ7UGAvCOQ1Y8hSM0tcPR8r0J8b3qIP+4CBc6Ih/gWuowfPHFgHARy0ETWJWzpox4J8UDiUNcT7aYeZ++iHPfyf/A7/7fFq5snenHw+jPK0A9k4idaKovzQlYTut/L71r+5Z7+ZXgTyAcWFm4fmj53dvhY/sH9auhxTt9Rr+19/JDavpzJcTUtr2R8UfG6uUQomgVhIFRG1ODO232S8o8IG8We3alO6gfTfVONb4exT6iL0fZglU/Mip8tmtVdhvDpi5LHFiwRvOQbqXyKbbNXcXhpH5eheNwQuVVCk5aUNXPlGYWXa467EzMMZ1urUbn3vImNlEpkOqP1Stji6vBJrJ6E5dFUWmbE+tyda3qx7TDkLSj3VNdh1OEpKat2VJkXjjN8XfORZiHOlL1CaJGk7KxTwMlV4Do5ttezCzTd4V2okqcNiGs/H7KwtwpdT7KRhmpt8v7r9TdffhGP+wfbR2qqo+swHrCg+5Ymuei9zIiJ0R1Zc8GomxAWToPzRAVQJRL+P9Cf3jLl4Eao71QGFlnXzUxddEj9s0mV8w4UKD1U96GjuLRRDnDEpZJcE+p7772a03IP8BQS8vu1aIPOLxjORC91+/ZFg+prMeRLihnuDPFWoNS+3DJLSz+ZURL2G42Ka0LsDSJo++Oos6tpLP0IOjbJlOgJl4OpCETGqnuJoXvTRF/xMOQT7C+c3k4lnBm1PSzVie2rNJbz6ppD6h1OJJtBvskB7Zj7z51drFwmPHRBZN4LNzU2zg7gr79h0wfGGiuK7sDwcj/TncUPe6NnSnR6nAlrzwnqRy9PO68o6AGl86bPnXpIf871pqZJuu9IsA8SPPVbHfdtOGEBOTtfftv/tfa0TgLYfbfpYe+OWqs+/+RX3YlgU0F17hxri1hEdqOwHXr7Dh8MB0YBNdBdsA23YwnN4WQ3TbbAxSv1gABSzybCrMzm45fCWZcoGv6AJM9YoRQEXR4/15q5aKH2Ycgdk9S40eUsylut3Z559MNsNfD2+aG6+esuhUhWqi+dLXDNwthl7qztZN1yVj9V72RjtgEd2eMjD+AHjobwGe/yfakgX+geGRSvBTjVcuvNblTzf/3ahO6Z8fkJm3pTfIx+3WssQgZCUqIr6p6YW6HF66EXO07o2eHzPWv3/ucQazmWtLv9+OJunqAy+i5eYodC6lPHf3dEBYaxZ04/e7brbSCZNx4tPZ4+/NHGbtYRcS9M4uOnJp81MjVLV+EmDnF/rOLxYRxhKjCr9xL/yM/O0IJtpqk+4kcENwD54+K7vtY6kT8dMswN2ZMcPV+GmJ14yhZ2nB7Avkq5h7+me79Pddtyl/tYgZC9Z4iufHJh1sc9yX6Ce7/vKTWu71AUb33v1TYuN2qrEyzMcz/637Gr/kNt3j/ILqfKSqwoROq5GK9cn8y5h+GivdO3hRL1hE/Uhd8/AXH3cp2x5Zu/U/LOiZ6ZZSDsbgKbmLCoAAQAA//8vNrXAYQUAAA==")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(-lh2-) error: %v", err)
+		}
+		if len(sink.Files["LICENSE.MIT"]) != 2853 {
+			t.Fatalf("LICENSE.MIT len = %d, want 2853", len(sink.Files["LICENSE.MIT"]))
+		}
+	})
+
+	t.Run("Method_LH3_StaticHuffman", func(t *testing.T) {
+		data := testutil.DecodeGzipBase64(t, "H4sIAAAAAAAA/3zLWzzbhwLA8X+qh1ZKddVVaD/SY1RDWOU0qpROyQSJhGDmoDtp6lKstEGEuBcV1N2ZVmlc4iPJNEujQXU7aaNEUnFrBEkmLp1bcVjE2M7z2cO+L7+nHw6Ax8cg4C5/AwBrMAA0rJd8Az0UKsMYACi+HgAYAyB/9HVvbJC3AwZNsAC+sI6z9MZMvgfVuNr/X/UBICfoCAAcjgBsAeAoB6yCff8oGip2uRkywXak4r9TPOff/lqhlWSHTLDh1CAXdqef3dcK7T+BPzmKrWGzw4mnRWbCy9LkY3OoogdDq0OSY1IJjL4sOwGC/nn4ayD3hdoCLN6pZipZzNJPOWfiXMhmbc1SyGPyqPLeDa3p7W14QvcePAQhSZkRH+BK7bqpDoLSrn8nJUZ0Ti1HhshIKx1z03GTGAVh/anKui+Ux/xh/IXeyI3ZuhExJLoCRyhIB2F+yzVfXHs1WhIChsEcBDxudjmsIeDsCnfP8RJtMqS3hLOhJmOKy0OJ1TUOD0bER0Q6o9MMxxmlc01nz29h6CalTRgmIw55/OFOvHKYYJPx4ZP5w+0WebkJrm9ePkfE5rGl3caudqTpRlh9LPvRt4fqzBjMBpHmYI3HiSA3Qb+ySL1KQXCskCs5MvBmEeeiJUaiWp3nzidoEnJudkPGZRAX4j6nYdhLzOf3TH9InIBz2ywYqYv5WH2mXHVJIP7PM/m0MDjvMAUkhHUWTUwzOVx5HxHoNk0vKyO39fdsRkK8ST/xBVFblF7PP674xrq2b9IIlW1wp0E1M+go2ePz48tpfcHulEvYa/dDNU/C0DMBA6xXpC/Br59o/Du++1clwQ5VX/3QhqkuIcDK+37QS5v/1MVTmN+ydYJ10fsCwhzhScq7bJzl9JSwp/wyuZ0+mjnqG1Bbt/AYF1es88N23Bt08twzqS3Fa31NO0bql9bAOBv0BqgAmTpXNOGThfuWhMxoqsIKglWNye8+w7UY3vK5FSX55E6wQeCRJyGFD05veyjrzN+acJsGu6L9Bq74+0x8zLY9T6hoKD1c8c7WOM2N+2545U2Q9Rwt2P9O4T1uDMXgeg69zFMvbSzX9Bd8hpPXCTNaR5UEimvdzXUgujmXVNzoePW9/AXI/HjhxmzVcwfF/WNr0zHjaK3RuR1hwbVF16v4JG6rgiKlsxutyvjGlz4Nd2znIg5NncroeT+rM0T+Yy8pmqcYm5I9rg20LA6VmKcPx9fP6U2EN4hmUhBE+6cjS/xZrdvHO4084nr1jfUg1JnKxDKL3XgtOHxRqLitxWcdCEQxpSt9zl6A+9yvpIhu+bNxfvP1FzOZtNSpQY9yPYbRKrXaHmyc8YGTakKVd3Haesw8Xqf8wTIL3s7Rff6NurOIpOt6q0tOlYfdX1AqVXaiazEQXjcdErMYzm3hDDKGj1PJEllpfNJPrasMWtA6pirT/mRRIu0zlqWrkfQoMvfsdvpjkSbl5Ogq05B1YG8mWXtJykekjapHdZpE2drugKN9b+4vbkJ9utsU74AajT54/2Nk1Pru4uTaiu6/F3fuvuxpvjuAsoIkCA2kAp8CevHo5r0q5YKt1YUvluDut1Ro0tDvlXPuXDW5mSAVXCjcr9mi4M/Tia1nHec3M62ZwTDsOj1h2AZ0Rj/9fAWy+scmEyivEK7zGsvF3vx9Lwd6Zkkxm7X/dydfo8Be8CMjJGsM27GDrfxY6ROBXvTvN8xB0ApMq67Yn7R4W6BTJauh+YEG2ZEJ1/ulCMLdtjByrPvq6inqa89mRsZZz2WXcz9fjd5vqez9tZzjLD7lb2V2XltlOYzyQAVAUI27Ncp6dYDwDdVlt7N/aNJOHfaz5iuN12W7tnq35Ye+lhvNG3i+vNZwx+nZDoJhi9D49dJE7jDgfwEAAP//RM0dQYoFAAA=")
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(-lh3-) error: %v", err)
+		}
+		if len(sink.Files["LICENSE.MIT"]) != 2853 {
+			t.Fatalf("LICENSE.MIT len = %d, want 2853", len(sink.Files["LICENSE.MIT"]))
+		}
+	})
+}

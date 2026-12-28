@@ -16,17 +16,17 @@ func init() {
 }
 
 // Format implements LHARK, LHice, and standard LHA/LZH archive extraction
-// (-lh0-, -lh1-, -lh4-, -lh5-, -lh6-, -lh7-, -lhd-, and LHARK's custom 64 KiB -lh7-).
+// (-lh0-..-lh7-, -lhx-, -lhd-, and LHARK's custom 64 KiB -lh7-).
 type Format struct{}
 
 func (f *Format) ID() string           { return "lhark" }
-func (f *Format) Name() string         { return "LHARK / LHA / LHice (-lh0-..-lh7-)" }
+func (f *Format) Name() string         { return "LHARK / LHA / LHice (-lh0-..-lh7-, -lhx-)" }
 func (f *Format) Extensions() []string { return []string{"lzh", "lha", "ice"} }
 func (f *Format) Headerless() bool     { return false }
 
 func isSupportedMethod(m string) bool {
 	switch m {
-	case "-lh0-", "-lh1-", "-lh4-", "-lh5-", "-lh6-", "-lh7-", "-lhd-":
+	case "-lh0-", "-lh1-", "-lh2-", "-lh3-", "-lh4-", "-lh5-", "-lh6-", "-lh7-", "-lhx-", "-lhd-":
 		return true
 	default:
 		return false
@@ -139,7 +139,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			if got := crc16.ChecksumARC(raw); got != m.CRC16 {
 				return fmt.Errorf("lhark: CRC-16 mismatch for %q (expected %04X, got %04X)", m.Name, m.CRC16, got)
 			}
-		case "-lh1-":
+		case "-lh1-", "-lh2-", "-lh3-":
 			initCap, capErr := archiveutil.CheckOutputSize(m.OrigSize, 0)
 			if capErr != nil {
 				return fmt.Errorf("lhark: %q: %w", m.Name, capErr)
@@ -149,7 +149,15 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			if initCap > 0 {
 				out.Grow(initCap)
 			}
-			if err = lzhuf.DecodeLH1(sr, &out, m.OrigSize); err == nil {
+			switch m.Method {
+			case "-lh1-":
+				err = lzhuf.DecodeLH1(sr, &out, m.OrigSize)
+			case "-lh2-":
+				err = lzhuf.DecodeLH2(sr, &out, m.OrigSize)
+			case "-lh3-":
+				err = lzhuf.DecodeLH3(sr, &out, m.OrigSize)
+			}
+			if err == nil {
 				raw = out.Bytes()
 				if int64(len(raw)) != m.OrigSize {
 					err = fmt.Errorf("size mismatch (got %d, want %d)", len(raw), m.OrigSize)
@@ -163,6 +171,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			raw, err = decodeVariant(r, m, lzhuf.VariantLH5)
 		case "-lh6-":
 			raw, err = decodeVariant(r, m, lzhuf.VariantLH6)
+		case "-lhx-":
+			raw, err = decodeVariant(r, m, lzhuf.VariantLHX)
 		case "-lh7-":
 			// Autodetect LHARK's custom 64 KiB -lh7- vs standard LHA -lh7- via CRC-16 verification.
 			preferLHARK := m.OSID == ' ' || m.HeaderLevel <= 1

@@ -275,3 +275,53 @@ func TestParseLHAMembersOS2EADirectoryAttribute(t *testing.T) {
 		t.Fatalf("expected directory entry written to sink, got %+v", sink.entries)
 	}
 }
+
+func TestDecodeLZSLiteralsAndMatch(t *testing.T) {
+	// LZS ring buffer starts at pos = 2048 - 17 = 2031 (0x7EF), filled with ' '.
+	// Emit 3 literals "XYZ" (stored at 0x7EF..0x7F1), then match at pos=0x7EF, len=3 (len-2=1) -> "XYZXYZ".
+	var bw msbWriter
+	for _, b := range []byte("XYZ") {
+		bw.writeBits(1, 1)
+		bw.writeBits(uint32(b), 8)
+	}
+	bw.writeBits(0, 1)
+	bw.writeBits(0x7EF, 11)
+	bw.writeBits(1, 4) // 1 + 2 = 3 bytes
+
+	var out bytes.Buffer
+	if err := DecodeLZS(bytes.NewReader(bw.flush()), &out, 6); err != nil {
+		t.Fatalf("DecodeLZS error: %v", err)
+	}
+	if out.String() != "XYZXYZ" {
+		t.Fatalf("DecodeLZS = %q, want %q", out.String(), "XYZXYZ")
+	}
+}
+
+func TestDecodeLHXSingleSymbolBlock(t *testing.T) {
+	// Verify VariantLHX (1 MiB window, 5-bit offset tree count up to 20 codes):
+	// Block 1: single literal 'A', Block 2: single match len=5 (code=258) at ocode=0 (dist=1) -> "AAAAAA".
+	var bw msbWriter
+	bw.writeBits(1, 16)
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 9)
+	bw.writeBits('A', 9)
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 5)
+
+	bw.writeBits(1, 16)
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 9)
+	bw.writeBits(258, 9) // len = 258 - 253 = 5
+	bw.writeBits(0, 5)
+	bw.writeBits(0, 5) // ocode = 0 -> dist = 1
+
+	var out bytes.Buffer
+	if err := DecodeLH5x(bytes.NewReader(bw.flush()), &out, 6, VariantLHX, 0x20, false); err != nil {
+		t.Fatalf("DecodeLH5x(VariantLHX) error: %v", err)
+	}
+	if out.String() != "AAAAAA" {
+		t.Fatalf("DecodeLH5x(VariantLHX) = %q, want %q", out.String(), "AAAAAA")
+	}
+}

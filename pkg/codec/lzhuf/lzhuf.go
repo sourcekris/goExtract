@@ -19,8 +19,62 @@ const (
 	VariantLH5
 	VariantLH6
 	VariantLH7
+	VariantLHX
 	VariantLHARK
 )
+
+// DecodeLZS decompresses LArc -lzs- (2 KiB MSB-first bitstream LZSS).
+func DecodeLZS(r io.Reader, w io.Writer, origLen int64) error {
+	const (
+		winSize   = 2048
+		startOff  = 17
+		threshold = 2
+	)
+	rb := ringbuf.New(winSize, ' ', w, origLen)
+	rb.Pos = winSize - startOff
+	br := bitreader.NewMSB(r)
+
+	for !rb.Done() {
+		bit, err := br.ReadBit()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return err
+		}
+		if bit != 0 {
+			b, err := br.ReadBits(8)
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				return err
+			}
+			if err := rb.WriteByte(byte(b)); err != nil {
+				return err
+			}
+		} else {
+			pos, err := br.ReadBits(11)
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				return err
+			}
+			length, err := br.ReadBits(4)
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				return err
+			}
+			if err := rb.CopyFromAbs(int(pos), int(length)+threshold); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // DecodeLZ5 decompresses LArc -lz5- (4 KiB Okumura LZSS with LArc window preload).
 func DecodeLZ5(r io.Reader, w io.Writer, origLen int64) error {
@@ -303,6 +357,8 @@ func DecodeLH5x(r io.Reader, w io.Writer, origLen int64, variant LH5Variant, fil
 		winSize, offBits, offMax = 32768, 5, 16
 	case VariantLH7:
 		winSize, offBits, offMax = 65536, 5, 17
+	case VariantLHX:
+		winSize, offBits, offMax = 1<<20, 5, 20
 	case VariantLHARK:
 		winSize, offBits, offMax, litMax = 65536, 6, 32, 289
 	default:
