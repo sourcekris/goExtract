@@ -20,13 +20,6 @@ type systemSig struct {
 // (explicit non-goals for native re-implementation in goExtract), independently
 // of file extension.
 var commonSystemSigs = []systemSig{
-	{id: "zip", name: "ZIP", offset: 0, pattern: []byte("PK\x03\x04")},
-	{id: "zip", name: "ZIP", offset: 0, pattern: []byte("PK\x05\x06")},
-	{id: "zip", name: "ZIP", offset: 0, pattern: []byte("PK00PK")},
-	{id: "gzip", name: "GZIP", offset: 0, pattern: []byte{0x1f, 0x8b, 0x08}},
-	{id: "compress", name: "Unix compress (.Z)", offset: 0, pattern: []byte{0x1f, 0x9d}},
-	{id: "bzip2", name: "BZip2", offset: 0, pattern: []byte("BZh")},
-	{id: "xz", name: "XZ", offset: 0, pattern: []byte{0xfd, '7', 'z', 'X', 'Z', 0x00}},
 	{id: "7z", name: "7-Zip", offset: 0, pattern: []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c}},
 	{id: "rar", name: "RAR", offset: 0, pattern: []byte{'R', 'a', 'r', '!', 0x1a, 0x07}},
 	{id: "rar", name: "RAR (old)", offset: 0, pattern: []byte{'R', 'E', '~', '^'}},
@@ -35,12 +28,7 @@ var commonSystemSigs = []systemSig{
 	{id: "lzip", name: "Lzip", offset: 0, pattern: []byte("LZIP")},
 	{id: "lzop", name: "LZOP", offset: 0, pattern: []byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}},
 	{id: "cab", name: "Microsoft CAB", offset: 0, pattern: []byte("MSCF\x00\x00\x00\x00")},
-	{id: "ar", name: "Unix AR", offset: 0, pattern: []byte("!<arch>\n")},
-	{id: "cpio", name: "CPIO", offset: 0, pattern: []byte("070701")},
-	{id: "cpio", name: "CPIO", offset: 0, pattern: []byte("070702")},
-	{id: "cpio", name: "CPIO", offset: 0, pattern: []byte("070707")},
 	{id: "rpm", name: "RPM", offset: 0, pattern: []byte{0xed, 0xab, 0xee, 0xdb}},
-	{id: "tar", name: "TAR (ustar)", offset: 257, pattern: []byte("ustar")},
 	{id: "lrzip", name: "LRZIP", offset: 0, pattern: []byte("LRZI")},
 	{id: "rzip", name: "RZIP", offset: 0, pattern: []byte("RZIP")},
 	{id: "zpaq", name: "ZPAQ", offset: 0, pattern: []byte("7kSt")},
@@ -50,19 +38,13 @@ var commonSystemSigs = []systemSig{
 // idarcSystemTypes classifies idarc archive types that belong to the common
 // system-package non-goal set.
 var idarcSystemTypes = map[idarc.ArchiveType]bool{
-	idarc.ZIP:          true,
-	idarc.PKZip6BZip2:  true,
-	idarc.GZIP:         true,
-	idarc.TGZ:          true,
-	idarc.BZip:         true,
-	idarc.BZip2:        true,
-	idarc.TAR:               true,
+	idarc.BZip:              true,
 	idarc.ArchiveType(180):  true, // 7z (_7z is unexported in idarc)
 	idarc.RAR:               true,
-	idarc.CAB:          true,
-	idarc.LZO:          true,
-	idarc.RPM:          true,
-	idarc.ARJ:          true,
+	idarc.CAB:               true,
+	idarc.LZO:               true,
+	idarc.RPM:               true,
+	idarc.ARJ:               true,
 	idarc.NullSoftInstaller: true,
 }
 

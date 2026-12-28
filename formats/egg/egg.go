@@ -11,9 +11,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/ulikunitz/xz/lzma"
-
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
+	"github.com/sourcekris/goExtract/pkg/codec/lzma"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -418,17 +417,10 @@ func decodeBlock(r io.ReaderAt, blk eggBlock) ([]byte, error) {
 		if _, err := io.ReadFull(sr, dataHdr[:]); err != nil {
 			return nil, fmt.Errorf("egg: read LZMA header: %w", err)
 		}
-		// EGG stores 4 prefix bytes + 5 standard LZMA property bytes.
-		// Build a 13-byte LZMA-Alone header (5-byte props + 8-byte LE uncompressed size).
-		var lzmaHdr [13]byte
-		copy(lzmaHdr[0:5], dataHdr[4:9])
-		binary.LittleEndian.PutUint64(lzmaHdr[5:13], uint64(blk.uncompSize))
-
-		lr, err := lzma.NewReader(io.MultiReader(bytes.NewReader(lzmaHdr[:]), sr))
-		if err != nil {
-			return nil, fmt.Errorf("egg: init LZMA decoder: %w", err)
-		}
-		out, err = io.ReadAll(io.LimitReader(lr, limit+1))
+		// EGG stores 4 prefix bytes + 5 standard LZMA1 property bytes.
+		var props5 [5]byte
+		copy(props5[:], dataHdr[4:9])
+		out, err = lzma.DecodeRaw(sr, props5, int64(blk.uncompSize), limit)
 		if err != nil {
 			return nil, fmt.Errorf("egg: LZMA decode: %w", err)
 		}

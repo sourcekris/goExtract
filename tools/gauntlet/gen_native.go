@@ -58,6 +58,22 @@ func runGenNative(corpusDir string) error {
 		}
 	}
 
+	// 1b. Unix AR (SysV/GNU + BSD long names)
+	for _, pname := range flatMultiProfiles {
+		p := profiles[pname]
+		var buf bytes.Buffer
+		buf.WriteString("!<arch>\n")
+		for _, f := range p.Files {
+			name := filepath.Base(f.RelPath) + "/"
+			fmt.Fprintf(&buf, "%-16s%-12d%-6d%-6d%-8o%-10d`\n", name, 1700000000, 0, 0, 0o100644, len(f.Data))
+			buf.Write(f.Data)
+			if len(f.Data)%2 == 1 {
+				buf.WriteByte('\n')
+			}
+		}
+		addEntry("ar", "sysv-gnu", pname, "basename", buf.Bytes(), p.Files)
+	}
+
 	// 2. GRP (Build Engine)
 	for _, pname := range flatMultiProfiles {
 		p := profiles[pname]

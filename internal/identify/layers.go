@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/sourcekris/goExtract/pkg/codec/lzma"
 	"github.com/sourcekris/goExtract/pkg/codec/lzwstd"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -37,7 +38,7 @@ func detectInnerLayer(r io.ReaderAt, size int64, outer Match, depth int) *Match 
 	sr := io.NewSectionReader(r, outer.DataOffset, subSize)
 
 	switch outer.Kind {
-	case KindSystemPackage:
+	case KindNative:
 		switch outer.ID {
 		case "gzip":
 			return peekStreamWrapper(func() (io.Reader, io.Closer, error) {
@@ -53,10 +54,14 @@ func detectInnerLayer(r io.ReaderAt, size int64, outer Match, depth int) *Match 
 			}, depth)
 		case "compress":
 			return peekUnixCompress(sr, subSize, depth)
-		}
-
-	case KindNative:
-		switch outer.ID {
+		case "xz":
+			return peekStreamWrapper(func() (io.Reader, io.Closer, error) {
+				xr, err := lzma.NewXZReader(sr)
+				if err != nil {
+					return nil, nil, err
+				}
+				return xr, nil, nil
+			}, depth)
 		case "macbinary":
 			return peekMacBinaryDataFork(sr, subSize, depth)
 		case "applesingle":

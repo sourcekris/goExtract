@@ -462,24 +462,6 @@ func scanSystemSFX(r io.ReaderAt, size int64, exactOffsets []int64) (Match, bool
 		return Match{}, false
 	}
 
-	eocdChecked := false
-	hasZipEOCD := false
-	checkZipEOCD := func() bool {
-		if eocdChecked {
-			return hasZipEOCD
-		}
-		eocdChecked = true
-		tailLen := int64(sfxMaxEOCDWindow)
-		if tailLen > size {
-			tailLen = size
-		}
-		tail := make([]byte, tailLen)
-		if _, err := r.ReadAt(tail, size-tailLen); err == nil {
-			hasZipEOCD = bytes.LastIndex(tail, []byte("PK\x05\x06")) >= 0
-		}
-		return hasZipEOCD
-	}
-
 	type sysSFXRule struct {
 		id       string
 		name     string
@@ -534,12 +516,6 @@ func scanSystemSFX(r io.ReaderAt, size int64, exactOffsets []int64) (Match, bool
 				cbCab := int64(binary.LittleEndian.Uint32(h[8:12]))
 				cFiles := binary.LittleEndian.Uint16(h[28:30])
 				return cbCab > 36 && off+cbCab <= size && cFiles > 0
-			},
-		},
-		{
-			id: "zip", name: "ZIP", pattern: []byte("PK\x03\x04"),
-			validate: func(off int64) bool {
-				return off+30 <= size && checkZipEOCD()
 			},
 		},
 	}

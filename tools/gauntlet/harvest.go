@@ -1,8 +1,6 @@
 package main
 
 import (
-	"archive/tar"
-	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"encoding/base64"
@@ -238,63 +236,20 @@ func runNegatives(corpusDir string) error {
 
 	// D1. Real common system packages (must classify as system_package, 0 false positives)
 	{
-		// Real ZIP (Store + Deflate)
-		var zb bytes.Buffer
-		zw := zip.NewWriter(&zb)
-		w1, _ := zw.Create("hello.txt")
-		_, _ = w1.Write([]byte("Hello real ZIP archive!\n"))
-		w2, _ := zw.Create("sub/data.bin")
-		_, _ = w2.Write(bytes.Repeat([]byte("ZIP_PAYLOAD_"), 200))
-		_ = zw.Close()
-		if ok, _ := cs.Add(zb.Bytes(), ManifestEntry{
-			ExpectedKind: "system_package", ExpectedFormat: "zip", Source: "neg-system", Variant: "real-zip", MatchMode: "negative",
-		}); ok {
-			addedSys++
-		}
-
-		// Real GZIP
-		var gb bytes.Buffer
-		gw := gzip.NewWriter(&gb)
-		_, _ = gw.Write(bytes.Repeat([]byte("Hello real GZIP stream!\n"), 100))
-		_ = gw.Close()
-		if ok, _ := cs.Add(gb.Bytes(), ManifestEntry{
-			ExpectedKind: "system_package", ExpectedFormat: "gzip", Source: "neg-system", Variant: "real-gzip", MatchMode: "negative",
-		}); ok {
-			addedSys++
-		}
-
-		// Real TAR (ustar)
-		var tb bytes.Buffer
-		tw := tar.NewWriter(&tb)
-		body := []byte("Hello real POSIX ustar TAR!\n")
-		_ = tw.WriteHeader(&tar.Header{Name: "readme.txt", Mode: 0o644, Size: int64(len(body))})
-		_, _ = tw.Write(body)
-		_ = tw.Close()
-		if ok, _ := cs.Add(tb.Bytes(), ManifestEntry{
-			ExpectedKind: "system_package", ExpectedFormat: "tar", Source: "neg-system", Variant: "real-tar", MatchMode: "negative",
-		}); ok {
-			addedSys++
-		}
-
-		// Standard system package signatures
+		// Standard system package signatures (formats intentionally not natively implemented)
 		sysSamples := []struct {
 			id   string
 			data []byte
 		}{
-			{"bzip2", append([]byte("BZh91AY&SY"), bytes.Repeat([]byte{0x42}, 64)...)},
-			{"xz", append([]byte{0xfd, '7', 'z', 'X', 'Z', 0x00, 0x00, 0x04}, make([]byte, 48)...)},
 			{"7z", append([]byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c, 0x00, 0x04}, make([]byte, 48)...)},
 			{"rar", append([]byte{'R', 'a', 'r', '!', 0x1a, 0x07, 0x01, 0x00}, make([]byte, 48)...)},
 			{"zstd", append([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x00, 0x00}, make([]byte, 48)...)},
 			{"lz4", append([]byte{0x04, 0x22, 0x4d, 0x18, 0x64, 0x40, 0xa7}, make([]byte, 48)...)},
 			{"cab", append([]byte("MSCF\x00\x00\x00\x00"), make([]byte, 48)...)},
-			{"ar", []byte("!<arch>\nhello.txt/      1700000000  0     0     100644  6         `\nhello\n")},
-			{"cpio", []byte("07070100000001000081A40000000000000000000000016500000000000000000000000000000000000000000000000000000B00000000TRAILER!!!\x00\x00")},
 			{"rpm", append([]byte{0xed, 0xab, 0xee, 0xdb, 0x03, 0x00}, make([]byte, 90)...)},
 			{"arj", append([]byte{0x60, 0xea, 0x28, 0x00, 0x1e, 0x06, 0x01, 0x00}, make([]byte, 48)...)},
 			{"lzip", append([]byte("LZIP\x01\x0c"), make([]byte, 48)...)},
 			{"lzop", append([]byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 48)...)},
-			{"compress", append([]byte{0x1f, 0x9d, 0x90, 0x48, 0x65, 0x6c}, make([]byte, 32)...)},
 			{"lrzip", append([]byte("LRZI\x00\x06"), make([]byte, 48)...)},
 			{"rzip", append([]byte("RZIP\x02\x01"), make([]byte, 48)...)},
 			{"zpaq", append([]byte("7kSt\xa0\x31\x83\xd3\x8c\xb2\x28\xb0\xd3"), make([]byte, 48)...)},

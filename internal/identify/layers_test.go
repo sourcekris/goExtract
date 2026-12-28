@@ -200,19 +200,20 @@ func TestStructuralAndEOFSystemSignatures(t *testing.T) {
 	cases := []struct {
 		name       string
 		data       []byte
+		wantKind   identify.Kind
 		wantID     string
 		wantSource string
 	}{
-		{"V7_TAR", v7Tar, "tar", "system-structural"},
-		{"ISO9660_Standard", isoStd, "iso", "system-offset"},
-		{"ISO9660_Raw2352", isoRaw, "iso", "system-offset"},
-		{"UDF_Disc", udfImg, "udf", "system-offset"},
-		{"Apple_DMG_EOF", dmg, "dmg", "system-eof"},
-		{"Microsoft_VHD_EOF", vhd, "vhd", "system-eof"},
-		{"SquashFS", sqfs, "squashfs", "system-magic"},
-		{"Windows_WIM", wim, "wim", "system-magic"},
-		{"Apple_XAR", xar, "xar", "system-magic"},
-		{"Python_ZipApp_EOF", zipapp, "zip", "system-eof"},
+		{"V7_TAR", v7Tar, identify.KindNative, "tar", "probe"},
+		{"ISO9660_Standard", isoStd, identify.KindSystemPackage, "iso", "system-offset"},
+		{"ISO9660_Raw2352", isoRaw, identify.KindSystemPackage, "iso", "system-offset"},
+		{"UDF_Disc", udfImg, identify.KindSystemPackage, "udf", "system-offset"},
+		{"Apple_DMG_EOF", dmg, identify.KindSystemPackage, "dmg", "system-eof"},
+		{"Microsoft_VHD_EOF", vhd, identify.KindSystemPackage, "vhd", "system-eof"},
+		{"SquashFS", sqfs, identify.KindSystemPackage, "squashfs", "system-magic"},
+		{"Windows_WIM", wim, identify.KindSystemPackage, "wim", "system-magic"},
+		{"Apple_XAR", xar, identify.KindSystemPackage, "xar", "system-magic"},
+		{"Python_ZipApp_EOF", zipapp, identify.KindNative, "zip", "probe"},
 	}
 
 	for _, tc := range cases {
@@ -221,9 +222,9 @@ func TestStructuralAndEOFSystemSignatures(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Identify error: %v", err)
 			}
-			if m.Kind != identify.KindSystemPackage || m.ID != tc.wantID || m.Source != tc.wantSource {
-				t.Fatalf("Identify = {Kind:%s ID:%s Source:%s}, want {Kind:system ID:%s Source:%s}",
-					m.Kind, m.ID, m.Source, tc.wantID, tc.wantSource)
+			if m.Kind != tc.wantKind || m.ID != tc.wantID || m.Source != tc.wantSource {
+				t.Fatalf("Identify = {Kind:%s ID:%s Source:%s}, want {Kind:%s ID:%s Source:%s}",
+					m.Kind, m.ID, m.Source, tc.wantKind, tc.wantID, tc.wantSource)
 			}
 		})
 	}
@@ -275,17 +276,17 @@ func TestMultiLayerWrapperDetection(t *testing.T) {
 		data   []byte
 		layers []layerExpect
 	}{
-		{"GZIP_USTAR_TAR", tarGz, []layerExpect{{identify.KindSystemPackage, "gzip"}, {identify.KindSystemPackage, "tar"}}},
-		{"GZIP_V7_TAR", v7TarGz, []layerExpect{{identify.KindSystemPackage, "gzip"}, {identify.KindSystemPackage, "tar"}}},
-		{"GZIP_Native_LHA", lhaGz, []layerExpect{{identify.KindSystemPackage, "gzip"}, {identify.KindNative, "lhark"}}},
-		{"BZIP2_USTAR_TAR", tarBz2, []layerExpect{{identify.KindSystemPackage, "bzip2"}, {identify.KindSystemPackage, "tar"}}},
-		{"CompressZ_V7_TAR", v7TarZ, []layerExpect{{identify.KindSystemPackage, "compress"}, {identify.KindSystemPackage, "tar"}}},
+		{"GZIP_USTAR_TAR", tarGz, []layerExpect{{identify.KindNative, "gzip"}, {identify.KindNative, "tar"}}},
+		{"GZIP_V7_TAR", v7TarGz, []layerExpect{{identify.KindNative, "gzip"}, {identify.KindNative, "tar"}}},
+		{"GZIP_Native_LHA", lhaGz, []layerExpect{{identify.KindNative, "gzip"}, {identify.KindNative, "lhark"}}},
+		{"BZIP2_USTAR_TAR", tarBz2, []layerExpect{{identify.KindNative, "bzip2"}, {identify.KindNative, "tar"}}},
+		{"CompressZ_V7_TAR", v7TarZ, []layerExpect{{identify.KindNative, "compress"}, {identify.KindNative, "tar"}}},
 		{"MacBinary_Native_LHA", macBinLHA, []layerExpect{{identify.KindNative, "macbinary"}, {identify.KindNative, "lhark"}}},
 		{"AppleSingle_Native_LHA", appleSingleLHA, []layerExpect{{identify.KindNative, "applesingle"}, {identify.KindNative, "lhark"}}},
 		{"UUE_GZIP_TAR_3Layers", uueTarGz, []layerExpect{
 			{identify.KindNative, "uue"},
-			{identify.KindSystemPackage, "gzip"},
-			{identify.KindSystemPackage, "tar"},
+			{identify.KindNative, "gzip"},
+			{identify.KindNative, "tar"},
 		}},
 	}
 
@@ -315,16 +316,16 @@ func TestMultiLayerWrapperDetection(t *testing.T) {
 	// Negative control: plain text inside gzip must NOT hallucinate an inner archive.
 	plainGz := buildGzip([]byte("Just a plain README text file with no archive inside.\n"))
 	m, err := identify.Identify(bytes.NewReader(plainGz), int64(len(plainGz)), "mystery.bin", "")
-	if err != nil || m.Kind != identify.KindSystemPackage || m.ID != "gzip" || m.Inner != nil {
-		t.Fatalf("plainGz = %+v (inner=%+v), want system/gzip with nil Inner", m, m.Inner)
+	if err != nil || m.Kind != identify.KindNative || m.ID != "gzip" || m.Inner != nil {
+		t.Fatalf("plainGz = %+v (inner=%+v), want native/gzip with nil Inner", m, m.Inner)
 	}
 
 	// Safety bound: 10 MiB zero-filled gzip bomb must stay bounded & fast (< 500ms) with nil Inner.
 	bombGz := buildGzip(make([]byte, 10*1024*1024))
 	start := time.Now()
 	m, err = identify.Identify(bytes.NewReader(bombGz), int64(len(bombGz)), "bomb.bin", "")
-	if err != nil || m.Kind != identify.KindSystemPackage || m.ID != "gzip" || m.Inner != nil {
-		t.Fatalf("bombGz = %+v (inner=%+v), want system/gzip with nil Inner", m, m.Inner)
+	if err != nil || m.Kind != identify.KindNative || m.ID != "gzip" || m.Inner != nil {
+		t.Fatalf("bombGz = %+v (inner=%+v), want native/gzip with nil Inner", m, m.Inner)
 	}
 	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("bombGz took %v, expected bounded peek < 500ms", elapsed)

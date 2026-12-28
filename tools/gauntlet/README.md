@@ -1,6 +1,6 @@
 # goExtract Corpus Gauntlet (`tools/gauntlet`)
 
-`tools/gauntlet` is the black-box end-to-end corpus generator and test harness for `goextract`. It builds a content-addressed archive corpus covering all **104 native formats**, common system-package negative controls, real-world wild samples, and adversarial inputs, then exercises the compiled `goextract` CLI against every file without trusting filenames.
+`tools/gauntlet` is the black-box end-to-end corpus generator and test harness for `goextract`. It builds a content-addressed archive corpus covering all **112 native formats** (104 legacy + 8 stdlib/zero-dep Unix formats), unsupported common system-package negative controls, real-world wild samples, and adversarial inputs, then exercises the compiled `goextract` CLI against every file without trusting filenames.
 
 ## What It Verifies
 
@@ -11,7 +11,7 @@ For every entry in `corpus/manifest.jsonl`, the runner executes the compiled `go
 3. **Full extraction & oracle verification (`extract -o -d <tmp>`)**: Hashes every extracted file with SHA-256 and checks paths and contents according to the entry's `match_mode`.
 4. **Zip-Slip confinement check**: Inspects the parent of the destination directory after every extraction (including adversarial traversal archives) to guarantee zero filesystem escapes.
 5. **Adversarial & negative controls**:
-   - **System packages (`neg-system`)**: Real `zip`, `tar`, `gzip`, `bzip2`, `xz`, `zstd`, `lz4`, `lzip`, `lzop`, `compress`, `7z`, `cpio`, `ar`, `rar`, `cab`, `arj`, `rpm`, etc. must identify as `system_package` and fail extraction with `unsupported common system package format`.
+   - **System packages (`neg-system`)**: Non-stdlib formats (`7z`, `rar`, `zstd`, `lz4`, `lzip`, `lzop`, `cab`, `arj`, `rpm`, `lrzip`, `rzip`, `zpaq`) must identify as `system_package` and fail extraction with `unsupported common system package format`.
    - **Noise (`neg-noise`)**: Random bytes, PNG/PDF/ELF/PE headers, plain text, and near-miss magics must never false-positive as a native format.
    - **Corrupt / truncated / bit-flipped (`neg-corrupt`)**: Truncated prefixes and mutated headers must never panic or hang.
    - **Path traversal (`neg-zipslip`)**: Malicious `../`, absolute, and drive-prefixed paths must never escape `DestDir`.
@@ -72,12 +72,12 @@ go run ./tools/gauntlet run -bin ./goextract.exe -workers 8
 | `negatives` | Generates synthetic system packages, non-archive noise, truncated/bit-flipped corrupt archives, Zip-Slip traversal tests, and decompression bombs. |
 | `gen-native` | Generates deterministic ground-truth archives directly in Go (including nested directory trees for Classic Mac, Apple II, RISC OS, game containers, DCL installers, and more). |
 | `gen-win32` | Packs ground-truth flat, nested, and SFX archives using real Win32 archivers (`Cazipxp.exe`, `imp.exe`, `LZA32.EXE` × 5 stubs, `sqc.exe`, `UHARC.EXE`). |
-| `gen-wsl` | Runs a single batched WSL (`kali-linux`) script invoking real Unix tools (`arc`, `jlha`, `mscompress`, `nulib2`, `uuencode`, plus system-package controls). |
+| `gen-wsl` | Runs a single batched WSL (`kali-linux`) script invoking real Unix tools (`arc`, `jlha`, `mscompress`, `nulib2`, `uuencode`, plus native `zip`, `tar`, `gzip`/`tar.gz`, `bzip2`/`tar.bz2`, `xz`/`tar.xz`, `compress`/`tar.Z`, `cpio`, and remaining system-package controls). |
 | `gen-dosbox` | Runs parallel headless DOSBox batches across 46 real MS-DOS archivers (flat, recursive subdirectory, and 14 real SFX modes). |
 | `gen-sfx` | Fast standalone track that runs only the 17 real Win32 (`lza`, `sqx`, `uha`) and MS-DOS (`arhangel`, `bsa`, `car`, `dwc`, `esp`, `gsarc`, `hyp`, `jrc`, `lhark`, `lzs`, `nsk`, `rax`, `sky`, `sqz`) SFX generators. |
 | `fetch-wild` | Downloads curated public real-world legacy archives from GitHub test suites and public HTTP indices. |
 | `run` | Builds `goextract` (if `-bin` is omitted), executes the full black-box gauntlet, and writes reports to `corpus/reports/`. |
-| `stats` | Prints corpus counts by source, native format coverage (`104 / 104`), and subdirectory-verified format coverage (`65 / 65`). |
+| `stats` | Prints corpus counts by source, native format coverage (`112 / 112`), subdirectory-verified formats (`72`), and real-tool SFX-verified formats (`17`). |
 
 ### Common Flags
 

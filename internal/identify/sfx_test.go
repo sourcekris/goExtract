@@ -249,7 +249,7 @@ func TestSFXScannerAllStubTypes(t *testing.T) {
 }
 
 func TestSFXScannerSystemPackagesAndNoFalsePositives(t *testing.T) {
-	// 1. PE SFX with 64-byte config header before a real ZIP archive -> system/zip.
+	// 1a. PE ZIP SFX with 64-byte config header before a real ZIP archive -> native/zip (now natively supported!).
 	var zb bytes.Buffer
 	zw := zip.NewWriter(&zb)
 	w, _ := zw.Create("a.txt")
@@ -258,8 +258,20 @@ func TestSFXScannerSystemPackagesAndNoFalsePositives(t *testing.T) {
 
 	peZipSFX := append(append(buildMinimalPE([]byte("plain stub")), make([]byte, 64)...), zb.Bytes()...)
 	m, err := identify.Identify(bytes.NewReader(peZipSFX), int64(len(peZipSFX)), "setup.exe", "")
-	if err != nil || m.Kind != identify.KindSystemPackage || m.ID != "zip" || m.DataOffset <= 0 {
-		t.Fatalf("Identify(PE ZIP SFX) = (%+v, %v), want system/zip", m, err)
+	if err != nil || m.Kind != identify.KindNative || m.ID != "zip" {
+		t.Fatalf("Identify(PE ZIP SFX) = (%+v, %v), want native/zip", m, err)
+	}
+
+	// 1b. PE 7-Zip SFX with 64-byte config header before a valid 7z header -> system/7z.
+	var hdr7z [48]byte
+	copy(hdr7z[:6], []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c})
+	hdr7z[6] = 0 // major version 0
+	binary.LittleEndian.PutUint64(hdr7z[12:20], 0)
+	binary.LittleEndian.PutUint64(hdr7z[20:28], 16)
+	pe7zSFX := append(append(buildMinimalPE([]byte("plain stub")), make([]byte, 64)...), hdr7z[:]...)
+	m, err = identify.Identify(bytes.NewReader(pe7zSFX), int64(len(pe7zSFX)), "setup.exe", "")
+	if err != nil || m.Kind != identify.KindSystemPackage || m.ID != "7z" || m.DataOffset <= 0 {
+		t.Fatalf("Identify(PE 7z SFX) = (%+v, %v), want system/7z", m, err)
 	}
 
 	// 2. Negative false-positive test: plain PE binary embedding ALL archive magics in .rdata.

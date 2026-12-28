@@ -1441,16 +1441,16 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "big", "binary2", "binhex", "blink", "bsa", "c64arc", "car", "caz",
-		"cmz", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "freeze", "grp", "gsarc", "ha", "hap", "hrx", "hyp", "imp", "isz", "jar",
+		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "car", "caz",
+		"cmz", "compress", "cpio", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
+		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hrx", "hyp", "imp", "isz", "jar",
 		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw",
 		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qip", "rarc", "rax",
-		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tsc", "uc",
-		"uha", "uue", "wad", "x", "xie", "xp3", "xxe", "yac", "zar", "zet",
-		"zoo", "zpk", "zpk2",
+		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tsc", "uc",
+		"uha", "uue", "wad", "x", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
+		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()
 	if len(all) != len(want) {
@@ -1639,13 +1639,13 @@ func TestSystemPackageAndLegacyFallbackIdentification(t *testing.T) {
 		data []byte
 		id   string
 	}{
-		{"zip", []byte("PK\x03\x04\x14\x00\x00\x00\x08\x00"), "zip"},
-		{"gzip", []byte{0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00}, "gzip"},
-		{"bzip2", []byte("BZh91AY&SY"), "bzip2"},
-		{"xz", []byte{0xfd, '7', 'z', 'X', 'Z', 0x00, 0x00, 0x01}, "xz"},
 		{"7z", []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c, 0x00, 0x04}, "7z"},
 		{"rar", []byte{'R', 'a', 'r', '!', 0x1a, 0x07, 0x01, 0x00}, "rar"},
 		{"zstd", []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x00, 0x00}, "zstd"},
+		{"lz4", []byte{0x04, 0x22, 0x4d, 0x18, 0x64, 0x40, 0xa7, 0x00}, "lz4"},
+		{"cab", []byte("MSCF\x00\x00\x00\x00\x20\x00\x00\x00"), "cab"},
+		{"lzip", []byte("LZIP\x01\x0c\x00\x00"), "lzip"},
+		{"rpm", []byte{0xed, 0xab, 0xee, 0xdb, 0x03, 0x00, 0x00, 0x00}, "rpm"},
 	}
 
 	for _, tc := range systemCases {
