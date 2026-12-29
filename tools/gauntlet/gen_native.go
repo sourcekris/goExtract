@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/flate"
+	"compress/gzip"
 	"compress/zlib"
 	"encoding/binary"
 	"encoding/hex"
@@ -348,6 +349,33 @@ func runGenNative(corpusDir string) error {
 		addEntry("zoo", "t2-store-nested", "multi_nested", "exact", genZOONestedStore(p.Files), p.Files)
 		kgbBytes, kgbFiles := genKGBNested()
 		addEntry("kgb", "paq6-l0-nested", "kgb_nested", "exact", kgbBytes, kgbFiles)
+	}
+
+	// 28. Tier 1 ArchiveTeam formats (bar, aombar, xar, bga, nar, siva, qfc, hmm, tpac, c64lbr, warc)
+	for _, pname := range multiProfiles {
+		p := profiles[pname]
+		addEntry("bar", "sunos-store", pname, "exact", genSunBar(p.Files), p.Files)
+		addEntry("aombar", "v6-store", pname, "exact", genAomBar(p.Files, false), p.Files)
+		addEntry("aombar", "v6-l33t", pname, "exact", genAomBar(p.Files, true), p.Files)
+		addEntry("xar", "v1-zlib", pname, "exact", genXAR(p.Files), p.Files)
+		addEntry("bga", "gza-gzip", pname, "exact", genBGA(p.Files), p.Files)
+		addEntry("nar", "nix-v1", pname, "exact", genNAR(p.Files), p.Files)
+		addEntry("siva", "v1-multiblock", pname, "exact", genSiva(p.Files), p.Files)
+		addEntry("qfc", "v2-classic", pname, "exact", genQFC(p.Files, false), p.Files)
+		addEntry("qfc", "v3-extended", pname, "exact", genQFC(p.Files, true), p.Files)
+		addEntry("hmm", "packfile", pname, "exact", genHMM(p.Files), p.Files)
+	}
+	for _, pname := range flatMultiProfiles {
+		p := profiles[pname]
+		tpacBytes, tpacExp := genTPAC(p.Files)
+		addEntry("tpac", "v1.7", pname, "exact", tpacBytes, tpacExp)
+		c64Bytes, c64Exp := genC64LBR(p.Files)
+		addEntry("c64lbr", "dwb", pname, "exact", c64Bytes, c64Exp)
+	}
+	for _, pname := range []string{"tiny", "ascii_text", "multi_flat"} {
+		p := profiles[pname]
+		warcBytes, warcExp := genWARC(p.Files)
+		addEntry("warc", "warc-1.0", pname, "exact", warcBytes, warcExp)
 	}
 
 	if err := cs.Save(); err != nil {
@@ -2575,4 +2603,473 @@ func genKGBNested() ([]byte, []PayloadFile) {
 		{RelPath: "SUBB/DEEP/SAME.TXT", Data: []byte("KGB deep nested same payload\n")},
 	}
 	return raw, files
+}
+
+func genSunBar(files []PayloadFile) []byte {
+	setSum := func(blk []byte) {
+		for i := 48; i < 56; i++ {
+			blk[i] = ' '
+		}
+		var sum int
+		for _, b := range blk {
+			sum += int(b)
+		}
+		copy(blk[48:56], fmt.Sprintf("%06o\x00 ", sum))
+	}
+	var out bytes.Buffer
+	var vhdr [512]byte
+	copy(vhdr[0:8], "0000000\x00")
+	copy(vhdr[24:36], "00000000000\x00")
+	copy(vhdr[36:48], fmt.Sprintf("%011o\x00", 1700000000))
+	vhdr[65] = 'V'
+	copy(vhdr[67:71], "1\x00\x00\x00")
+	vhdr[71] = '0'
+	setSum(vhdr[:])
+	out.Write(vhdr[:])
+
+	for _, f := range files {
+		var fhdr [512]byte
+		copy(fhdr[0:8], " 100644\x00")
+		copy(fhdr[8:16], "0001000\x00")
+		copy(fhdr[16:24], "0001000\x00")
+		copy(fhdr[24:36], fmt.Sprintf("%011o\x00", len(f.Data)))
+		copy(fhdr[36:48], fmt.Sprintf("%011o\x00", 1700000000))
+		fhdr[64] = '0'
+		copy(fhdr[84:], f.RelPath+"\x00")
+		setSum(fhdr[:])
+		out.Write(fhdr[:])
+		out.Write(f.Data)
+		if rem := len(f.Data) % 512; rem != 0 {
+			out.Write(make([]byte, 512-rem))
+		}
+	}
+	out.Write(make([]byte, 512))
+	return out.Bytes()
+}
+
+func genAomBar(files []PayloadFile, compress bool) []byte {
+	enc16 := func(s string) []byte {
+		u := utf16.Encode([]rune(s))
+		b := make([]byte, len(u)*2)
+		for i, c := range u {
+			binary.LittleEndian.PutUint16(b[i*2:i*2+2], c)
+		}
+		return b
+	}
+	type rec struct {
+		path   string
+		uncomp []byte
+		stored []byte
+		off    int64
+	}
+	recs := make([]rec, len(files))
+	var out bytes.Buffer
+	out.Write(make([]byte, 296))
+	for i, f := range files {
+		stored := f.Data
+		if compress {
+			var z bytes.Buffer
+			zw := zlib.NewWriter(&z)
+			_, _ = zw.Write(f.Data)
+			_ = zw.Close()
+			var l33t bytes.Buffer
+			l33t.WriteString("l33t")
+			_ = binary.Write(&l33t, binary.LittleEndian, uint32(len(f.Data)))
+			l33t.Write(z.Bytes())
+			stored = l33t.Bytes()
+		}
+		recs[i] = rec{
+			path:   strings.ReplaceAll(f.RelPath, "/", `\`),
+			uncomp: f.Data,
+			stored: stored,
+			off:    int64(out.Len()),
+		}
+		out.Write(stored)
+	}
+	tableOff := int64(out.Len())
+	root := enc16(`data\`)
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(root)/2))
+	out.Write(root)
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(recs)))
+	for _, r := range recs {
+		p := enc16(r.path)
+		_ = binary.Write(&out, binary.LittleEndian, r.off)
+		_ = binary.Write(&out, binary.LittleEndian, int32(len(r.uncomp)))
+		_ = binary.Write(&out, binary.LittleEndian, int32(len(r.stored)))
+		_ = binary.Write(&out, binary.LittleEndian, int32(len(r.stored)))
+		_ = binary.Write(&out, binary.LittleEndian, int32(len(p)/2))
+		out.Write(p)
+		if compress {
+			_ = binary.Write(&out, binary.LittleEndian, uint32(1))
+		} else {
+			_ = binary.Write(&out, binary.LittleEndian, uint32(0))
+		}
+	}
+	raw := out.Bytes()
+	copy(raw[0:4], "ESPN")
+	binary.LittleEndian.PutUint32(raw[4:8], 6)
+	binary.LittleEndian.PutUint32(raw[8:12], 0x44332211)
+	binary.LittleEndian.PutUint32(raw[280:284], uint32(len(recs)))
+	binary.LittleEndian.PutUint64(raw[288:296], uint64(tableOff))
+	return raw
+}
+
+func genXAR(files []PayloadFile) []byte {
+	type dirNode struct {
+		dirs  map[string]*dirNode
+		files []struct {
+			name   string
+			off    int
+			comp   int
+			uncomp int
+		}
+	}
+	newNode := func() *dirNode { return &dirNode{dirs: map[string]*dirNode{}} }
+	root := newNode()
+	var heap bytes.Buffer
+
+	for _, f := range files {
+		var z bytes.Buffer
+		zw := zlib.NewWriter(&z)
+		_, _ = zw.Write(f.Data)
+		_ = zw.Close()
+		off := heap.Len()
+		heap.Write(z.Bytes())
+
+		parts := strings.Split(filepath.ToSlash(f.RelPath), "/")
+		cur := root
+		for _, d := range parts[:len(parts)-1] {
+			if cur.dirs[d] == nil {
+				cur.dirs[d] = newNode()
+			}
+			cur = cur.dirs[d]
+		}
+		cur.files = append(cur.files, struct {
+			name   string
+			off    int
+			comp   int
+			uncomp int
+		}{parts[len(parts)-1], off, z.Len(), len(f.Data)})
+	}
+
+	var xmlBuf bytes.Buffer
+	xmlBuf.WriteString(`<?xml version="1.0" encoding="UTF-8"?><xar><toc>`)
+	id := 1
+	var emit func(n *dirNode)
+	emit = func(n *dirNode) {
+		for _, fi := range n.files {
+			fmt.Fprintf(&xmlBuf, `<file id="%d"><name>%s</name><type>file</type><data><length>%d</length><offset>%d</offset><size>%d</size><encoding style="application/x-gzip"/></data></file>`,
+				id, fi.name, fi.comp, fi.off, fi.uncomp)
+			id++
+		}
+		var dnames []string
+		for k := range n.dirs {
+			dnames = append(dnames, k)
+		}
+		sort.Strings(dnames)
+		for _, dn := range dnames {
+			fmt.Fprintf(&xmlBuf, `<file id="%d"><name>%s</name><type>directory</type>`, id, dn)
+			id++
+			emit(n.dirs[dn])
+			xmlBuf.WriteString(`</file>`)
+		}
+	}
+	emit(root)
+	xmlBuf.WriteString(`</toc></xar>`)
+
+	var tocZ bytes.Buffer
+	zw := zlib.NewWriter(&tocZ)
+	_, _ = zw.Write(xmlBuf.Bytes())
+	_ = zw.Close()
+
+	var out bytes.Buffer
+	out.WriteString("xar!")
+	_ = binary.Write(&out, binary.BigEndian, uint16(28))
+	_ = binary.Write(&out, binary.BigEndian, uint16(1))
+	_ = binary.Write(&out, binary.BigEndian, uint64(tocZ.Len()))
+	_ = binary.Write(&out, binary.BigEndian, uint64(xmlBuf.Len()))
+	_ = binary.Write(&out, binary.BigEndian, uint32(0))
+	out.Write(tocZ.Bytes())
+	out.Write(heap.Bytes())
+	return out.Bytes()
+}
+
+func genBGA(files []PayloadFile) []byte {
+	var out bytes.Buffer
+	for _, f := range files {
+		var gz bytes.Buffer
+		gw := gzip.NewWriter(&gz)
+		_, _ = gw.Write(f.Data)
+		_ = gw.Close()
+		dir := filepath.ToSlash(filepath.Dir(f.RelPath))
+		if dir == "." {
+			dir = ""
+		} else {
+			dir = strings.ReplaceAll(dir, "/", `\`) + `\`
+		}
+		base := filepath.Base(f.RelPath)
+		var body bytes.Buffer
+		body.WriteString("GZIP")
+		_ = binary.Write(&body, binary.LittleEndian, uint32(gz.Len()))
+		_ = binary.Write(&body, binary.LittleEndian, uint32(len(f.Data)))
+		_ = binary.Write(&body, binary.LittleEndian, uint16(0x5821))
+		_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+		body.WriteByte(0x20)
+		body.WriteByte(0)
+		_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+		_ = binary.Write(&body, binary.LittleEndian, uint16(len(dir)))
+		_ = binary.Write(&body, binary.LittleEndian, uint16(len(base)))
+		body.WriteString(dir)
+		body.WriteString(base)
+		var sum uint32
+		for _, b := range body.Bytes() {
+			sum += uint32(b)
+		}
+		_ = binary.Write(&out, binary.LittleEndian, sum)
+		out.Write(body.Bytes())
+		out.Write(gz.Bytes())
+	}
+	return out.Bytes()
+}
+
+func genNAR(files []PayloadFile) []byte {
+	type node struct {
+		dirs  map[string]*node
+		files map[string][]byte
+	}
+	newNode := func() *node { return &node{dirs: map[string]*node{}, files: map[string][]byte{}} }
+	root := newNode()
+	for _, f := range files {
+		parts := strings.Split(filepath.ToSlash(f.RelPath), "/")
+		cur := root
+		for _, d := range parts[:len(parts)-1] {
+			if cur.dirs[d] == nil {
+				cur.dirs[d] = newNode()
+			}
+			cur = cur.dirs[d]
+		}
+		cur.files[parts[len(parts)-1]] = f.Data
+	}
+	var b bytes.Buffer
+	put := func(raw []byte) {
+		_ = binary.Write(&b, binary.LittleEndian, uint64(len(raw)))
+		b.Write(raw)
+		if rem := len(raw) % 8; rem != 0 {
+			b.Write(make([]byte, 8-rem))
+		}
+	}
+	putS := func(s string) { put([]byte(s)) }
+	var emit func(n *node)
+	emit = func(n *node) {
+		putS("(")
+		putS("type")
+		putS("directory")
+		names := make([]string, 0, len(n.dirs)+len(n.files))
+		for k := range n.dirs {
+			names = append(names, k)
+		}
+		for k := range n.files {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			putS("entry")
+			putS("(")
+			putS("name")
+			putS(name)
+			putS("node")
+			if sub, ok := n.dirs[name]; ok {
+				emit(sub)
+			} else {
+				putS("(")
+				putS("type")
+				putS("regular")
+				putS("contents")
+				put(n.files[name])
+				putS(")")
+			}
+			putS(")")
+		}
+		putS(")")
+	}
+	putS("nix-archive-1")
+	emit(root)
+	return b.Bytes()
+}
+
+func genSiva(files []PayloadFile) []byte {
+	var blk bytes.Buffer
+	type meta struct {
+		name string
+		off  uint64
+		size uint64
+		crc  uint32
+	}
+	var metas []meta
+	for _, f := range files {
+		off := uint64(blk.Len())
+		blk.Write(f.Data)
+		metas = append(metas, meta{
+			name: filepath.ToSlash(f.RelPath),
+			off:  off,
+			size: uint64(len(f.Data)),
+			crc:  crc32.ChecksumIEEE(f.Data),
+		})
+	}
+	var idx bytes.Buffer
+	idx.WriteString("IBA\x01")
+	for _, m := range metas {
+		_ = binary.Write(&idx, binary.BigEndian, uint32(len(m.name)))
+		idx.WriteString(m.name)
+		_ = binary.Write(&idx, binary.BigEndian, uint32(0o644))
+		_ = binary.Write(&idx, binary.BigEndian, int64(1700000000_000000000))
+		_ = binary.Write(&idx, binary.BigEndian, m.off)
+		_ = binary.Write(&idx, binary.BigEndian, m.size)
+		_ = binary.Write(&idx, binary.BigEndian, m.crc)
+		_ = binary.Write(&idx, binary.BigEndian, uint32(0))
+	}
+	idxSize := uint64(idx.Len() + 24)
+	blkSize := uint64(blk.Len()) + idxSize
+	blk.Write(idx.Bytes())
+	_ = binary.Write(&blk, binary.BigEndian, uint32(len(metas)))
+	_ = binary.Write(&blk, binary.BigEndian, idxSize)
+	_ = binary.Write(&blk, binary.BigEndian, blkSize)
+	_ = binary.Write(&blk, binary.BigEndian, crc32.ChecksumIEEE(idx.Bytes()))
+	return blk.Bytes()
+}
+
+func genQFC(files []PayloadFile, extended bool) []byte {
+	var b bytes.Buffer
+	if extended {
+		b.WriteString("QF\x1a")
+	} else {
+		b.WriteString("\x1aQF")
+	}
+	for _, f := range files {
+		dosPath := strings.ReplaceAll(f.RelPath, "/", `\`)
+		b.WriteByte(0x1a)
+		if extended {
+			_ = binary.Write(&b, binary.LittleEndian, crc32.ChecksumIEEE(f.Data))
+			_ = binary.Write(&b, binary.LittleEndian, uint32(0x58210000))
+			sz := uint32(len(f.Data))
+			sb := 1
+			if sz >= 0x1000000 {
+				sb = 4
+			} else if sz >= 0x10000 {
+				sb = 3
+			} else if sz >= 0x100 {
+				sb = 2
+			}
+			b.WriteByte(0x20 | byte((sb-1)<<6))
+			for i := 0; i < sb; i++ {
+				b.WriteByte(byte(sz >> uint(8*i)))
+			}
+			b.WriteByte(byte(len(dosPath)))
+			b.WriteString(dosPath)
+			b.Write(f.Data)
+		} else {
+			sz := uint32(len(f.Data))
+			b.WriteByte(byte(sz))
+			b.WriteByte(byte(sz >> 8))
+			b.WriteByte(byte(sz >> 16))
+			_ = binary.Write(&b, binary.LittleEndian, uint32(0x58210000))
+			b.WriteByte(0x20)
+			b.WriteByte(byte(len(dosPath)))
+			b.WriteString(dosPath)
+			b.Write(f.Data)
+		}
+	}
+	return b.Bytes()
+}
+
+func genHMM(files []PayloadFile) []byte {
+	sorted := append([]PayloadFile(nil), files...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].RelPath < sorted[j].RelPath })
+	var dir bytes.Buffer
+	var prev string
+	offPos := make([]int, len(sorted))
+	for i, f := range sorted {
+		name := strings.ReplaceAll(f.RelPath, "/", `\`)
+		reuse := 0
+		for reuse < len(prev) && reuse < len(name) && prev[reuse] == name[reuse] {
+			reuse++
+		}
+		dir.WriteByte(byte(len(name)))
+		dir.WriteByte(byte(reuse))
+		dir.WriteString(name[reuse:])
+		offPos[i] = dir.Len()
+		_ = binary.Write(&dir, binary.LittleEndian, uint32(0))
+		_ = binary.Write(&dir, binary.LittleEndian, uint32(len(f.Data)))
+		prev = name
+	}
+	dirBytes := dir.Bytes()
+	curOff := uint32(40 + len(dirBytes))
+	for i, f := range sorted {
+		binary.LittleEndian.PutUint32(dirBytes[offPos[i]:offPos[i]+4], curOff)
+		curOff += uint32(len(f.Data))
+	}
+	var out bytes.Buffer
+	out.WriteString("HMMSYS PackFile\n")
+	_ = binary.Write(&out, binary.LittleEndian, uint32(0x1a))
+	out.Write(make([]byte, 12))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(sorted)))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(dirBytes)))
+	out.Write(dirBytes)
+	for _, f := range sorted {
+		out.Write(f.Data)
+	}
+	return out.Bytes()
+}
+
+func genTPAC(files []PayloadFile) ([]byte, []PayloadFile) {
+	var b bytes.Buffer
+	b.Write([]byte{4, 'T', 'P', 'A', 'C', 3, '1', '.', '7'})
+	var exp []PayloadFile
+	for _, f := range files {
+		base := strings.ToUpper(filepath.Base(f.RelPath))
+		if len(base) > 12 {
+			base = base[:12]
+		}
+		var nb [12]byte
+		copy(nb[:], base)
+		b.WriteByte(byte(len(base)))
+		b.Write(nb[:])
+		_ = binary.Write(&b, binary.LittleEndian, int32(len(f.Data)))
+		b.Write(f.Data)
+		exp = append(exp, PayloadFile{RelPath: base, Data: f.Data})
+	}
+	return b.Bytes(), exp
+}
+
+func genC64LBR(files []PayloadFile) ([]byte, []PayloadFile) {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "DWB %d \r", len(files))
+	var exp []PayloadFile
+	for _, f := range files {
+		base := strings.ToUpper(filepath.Base(f.RelPath))
+		if len(base) > 16 {
+			base = base[:16]
+		}
+		fmt.Fprintf(&b, "%s\rP\r %d \r", base, len(f.Data))
+		exp = append(exp, PayloadFile{RelPath: base, Data: f.Data})
+	}
+	for _, f := range files {
+		b.Write(f.Data)
+	}
+	return b.Bytes(), exp
+}
+
+func genWARC(files []PayloadFile) ([]byte, []PayloadFile) {
+	var b bytes.Buffer
+	var exp []PayloadFile
+	for i, f := range files {
+		base := strings.ToLower(filepath.Base(f.RelPath))
+		fmt.Fprintf(&b, "WARC/1.0\r\nWARC-Type: resource\r\nWARC-Target-URI: https://example.org/%s\r\nWARC-Date: 2025-01-02T03:04:05Z\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n",
+			base, len(f.Data))
+		b.Write(f.Data)
+		b.WriteString("\r\n\r\n")
+		expName := fmt.Sprintf("%04d_resource_example.org_%s", i+1, base)
+		exp = append(exp, PayloadFile{RelPath: expName, Data: f.Data})
+	}
+	return b.Bytes(), exp
 }

@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"compress/zlib"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -184,10 +185,20 @@ func TestStructuralAndEOFSystemSignatures(t *testing.T) {
 	wim := make([]byte, 64)
 	copy(wim[:8], "MSWIM\x00\x00\x00")
 
-	xar := make([]byte, 64)
-	copy(xar[:4], "xar!")
-	binary.BigEndian.PutUint16(xar[4:6], 28)
-	binary.BigEndian.PutUint16(xar[6:8], 1)
+	var tocZ bytes.Buffer
+	tocW := zlib.NewWriter(&tocZ)
+	tocXML := []byte(`<xar><toc></toc></xar>`)
+	_, _ = tocW.Write(tocXML)
+	_ = tocW.Close()
+	var xarBuf bytes.Buffer
+	xarBuf.WriteString("xar!")
+	_ = binary.Write(&xarBuf, binary.BigEndian, uint16(28))
+	_ = binary.Write(&xarBuf, binary.BigEndian, uint16(1))
+	_ = binary.Write(&xarBuf, binary.BigEndian, uint64(tocZ.Len()))
+	_ = binary.Write(&xarBuf, binary.BigEndian, uint64(len(tocXML)))
+	_ = binary.Write(&xarBuf, binary.BigEndian, uint32(1))
+	xarBuf.Write(tocZ.Bytes())
+	xar := xarBuf.Bytes()
 
 	// 8. Python zipapp (shebang preamble + real ZIP archive)
 	var zb bytes.Buffer
@@ -212,7 +223,7 @@ func TestStructuralAndEOFSystemSignatures(t *testing.T) {
 		{"Microsoft_VHD_EOF", vhd, identify.KindSystemPackage, "vhd", "system-eof"},
 		{"SquashFS", sqfs, identify.KindSystemPackage, "squashfs", "system-magic"},
 		{"Windows_WIM", wim, identify.KindSystemPackage, "wim", "system-magic"},
-		{"Apple_XAR", xar, identify.KindSystemPackage, "xar", "system-magic"},
+		{"Apple_XAR", xar, identify.KindNative, "xar", "probe"},
 		{"Python_ZipApp_EOF", zipapp, identify.KindNative, "zip", "probe"},
 	}
 

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
@@ -148,7 +149,7 @@ func parseHeader(r io.ReaderAt, size int64) (*parsedMacBinary, error) {
 	return &parsedMacBinary{
 		version:    version,
 		confidence: conf,
-		name:       string(fnBytes),
+		name:       strings.TrimRight(string(fnBytes), "\r"),
 		dataOffset: headerSize + pad128(secHdrLen),
 		dataLen:    dfLen,
 		modTime:    modTime,

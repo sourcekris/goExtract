@@ -33,16 +33,9 @@ func detectStructuralSystem(r io.ReaderAt, size int64) (id, name, source string,
 	}
 	hb := head[:n]
 
-	// 1. Offset-0 structural formats (WIM, XAR, SquashFS).
+	// 1. Offset-0 structural formats (WIM, SquashFS).
 	if len(hb) >= 8 && (bytes.Equal(hb[:8], []byte("MSWIM\x00\x00\x00")) || bytes.Equal(hb[:8], []byte("WLPWM\x00\x00\x00"))) {
 		return "wim", "Windows Imaging Format (WIM)", "system-magic", true
-	}
-	if len(hb) >= 8 && bytes.Equal(hb[:4], []byte("xar!")) {
-		hdrSize := binary.BigEndian.Uint16(hb[4:6])
-		ver := binary.BigEndian.Uint16(hb[6:8])
-		if hdrSize >= 28 && ver == 1 {
-			return "xar", "XAR Archive", "system-magic", true
-		}
 	}
 	if len(hb) >= 32 && (bytes.Equal(hb[:4], []byte("hsqs")) || bytes.Equal(hb[:4], []byte("sqsh"))) {
 		var major uint16

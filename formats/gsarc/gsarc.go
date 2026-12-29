@@ -160,12 +160,19 @@ func parseArchive(r io.ReaderAt, size int64) (*parsedArchive, error) {
 		if len(fnBytes) == 0 {
 			return nil, fmt.Errorf("gsarc: empty filename at offset %d", pos)
 		}
+		cleanFn := make([]byte, 0, len(fnBytes))
 		for _, c := range fnBytes {
+			if c == 0x0d && len(fnBytes) > 1 {
+				// Some historical BBS/Atari ARC tools embedded a stray CR in filenames.
+				cleanFn = append(cleanFn, '_')
+				continue
+			}
 			if c < 0x20 || c > 0x7e {
 				return nil, fmt.Errorf("gsarc: non-printable filename byte 0x%02x at offset %d", c, pos)
 			}
+			cleanFn = append(cleanFn, c)
 		}
-		name := string(fnBytes)
+		name := string(cleanFn)
 
 		packed := int64(binary.LittleEndian.Uint32(hdr[15:19]))
 		dosDate := binary.LittleEndian.Uint16(hdr[19:21])

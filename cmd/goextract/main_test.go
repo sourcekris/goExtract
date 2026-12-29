@@ -18,15 +18,15 @@ func TestCLIFormats(t *testing.T) {
 		t.Fatalf("formats exit code %d, stderr=%s", code, errOut.String())
 	}
 	for _, id := range []string{
-		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "car", "caz",
+		"acb", "ace", "ain", "alz", "amg", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "bar", "bga", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "c64lbr", "car", "caz",
 		"cmz", "compress", "cpio", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hrx", "hyp", "imp", "isz", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
-		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw",
-		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qip", "rarc", "rax",
-		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tsc", "uc",
-		"uha", "uue", "wad", "x", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
+		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "isz", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzip", "lzs", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw", "nar",
+		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qfc", "qip", "rarc", "rax",
+		"rkv", "sar", "siva", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tpac", "tsc", "uc",
+		"uha", "uue", "wad", "warc", "x", "xar", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	} {
 		if !strings.Contains(out.String(), id) {

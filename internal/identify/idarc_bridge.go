@@ -25,7 +25,6 @@ var commonSystemSigs = []systemSig{
 	{id: "rar", name: "RAR (old)", offset: 0, pattern: []byte{'R', 'E', '~', '^'}},
 	{id: "zstd", name: "Zstandard", offset: 0, pattern: []byte{0x28, 0xb5, 0x2f, 0xfd}},
 	{id: "lz4", name: "LZ4", offset: 0, pattern: []byte{0x04, 0x22, 0x4d, 0x18}},
-	{id: "lzip", name: "Lzip", offset: 0, pattern: []byte("LZIP")},
 	{id: "lzop", name: "LZOP", offset: 0, pattern: []byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}},
 	{id: "cab", name: "Microsoft CAB", offset: 0, pattern: []byte("MSCF\x00\x00\x00\x00")},
 	{id: "rpm", name: "RPM", offset: 0, pattern: []byte{0xed, 0xab, 0xee, 0xdb}},

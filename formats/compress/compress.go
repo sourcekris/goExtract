@@ -46,7 +46,9 @@ func parseHeader(r io.ReaderAt, size int64) (lzwstd.Config, bool) {
 	}
 	blockMode := (hdr[2] & 0x80) != 0
 	cfg := lzwstd.UnixCompressConfig(maxBits, -1)
-	cfg.BlockMode = blockMode
+	// Unix compress ALWAYS aligns the bitstream to 8-code groups on bit-width
+	// bumps (even when block_mode bit 0x80 is clear); block_mode only controls
+	// whether code 256 is CLEAR (FirstDynCode=257) vs dynamic (FirstDynCode=256).
 	if !blockMode {
 		cfg.ClearCode = -1
 		cfg.FirstDynCode = 256

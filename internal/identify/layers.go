@@ -62,6 +62,8 @@ func detectInnerLayer(r io.ReaderAt, size int64, outer Match, depth int) *Match 
 				}
 				return xr, nil, nil
 			}, depth)
+		case "lzip":
+			return peekLzip(sr, subSize, depth)
 		case "macbinary":
 			return peekMacBinaryDataFork(sr, subSize, depth)
 		case "applesingle":
@@ -116,7 +118,6 @@ func peekUnixCompress(r io.ReaderAt, size int64, depth int) *Match {
 	}
 	blockMode := (hdr[2] & 0x80) != 0
 	cfg := lzwstd.UnixCompressConfig(maxBits, layerPeekBytes+1)
-	cfg.BlockMode = blockMode
 	if !blockMode {
 		cfg.ClearCode = -1
 		cfg.FirstDynCode = 256
@@ -126,6 +127,44 @@ func peekUnixCompress(r io.ReaderAt, size int64, depth int) *Match {
 	_ = lzwstd.Decode(sr, &out, cfg)
 	buf := out.Bytes()
 	if len(buf) < 16 {
+		return nil
+	}
+	truncated := false
+	if len(buf) > layerPeekBytes {
+		buf = buf[:layerPeekBytes]
+		truncated = true
+	}
+	return identifyInner(bytes.NewReader(buf), int64(len(buf)), truncated, depth+1)
+}
+
+func peekLzip(r io.ReaderAt, size int64, depth int) *Match {
+	if size < 31 {
+		return nil
+	}
+	var hdr [6]byte
+	if _, err := r.ReadAt(hdr[:], 0); err != nil {
+		return nil
+	}
+	if string(hdr[0:4]) != "LZIP" || hdr[4] != 1 {
+		return nil
+	}
+	exp := hdr[5] & 0x1F
+	if exp < 12 || exp > 29 {
+		return nil
+	}
+	base := uint32(1) << exp
+	dictSize := base - (base/16)*uint32(hdr[5]>>5)
+	if dictSize < 4096 || dictSize > 512<<20 {
+		return nil
+	}
+	var props5 [5]byte
+	props5[0] = 0x5D
+	binary.LittleEndian.PutUint32(props5[1:5], dictSize)
+	buf, err := lzma.DecodeRawPrefix(io.NewSectionReader(r, 6, size-6), props5, layerPeekBytes+1)
+	if len(buf) < 16 {
+		return nil
+	}
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) && len(buf) < 512 {
 		return nil
 	}
 	truncated := false

@@ -2,8 +2,11 @@ package all_test
 
 import (
 	"bytes"
+	"compress/gzip"
 	"compress/zlib"
+	"encoding/base64"
 	"encoding/binary"
+	"fmt"
 	"hash/adler32"
 	"hash/crc32"
 	"os"
@@ -674,7 +677,300 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			originalName: "mystery.bin",
 			wantFiles:    map[string]string{"0": "ABAB"},
 		},
+		{
+			id:           "bar",
+			data:         buildGoldenSunBar(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "BAR"},
+		},
+		{
+			id:           "aombar",
+			data:         buildGoldenAomBar(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AOMBAR"},
+		},
+		{
+			id:           "lzip",
+			data:         buildGoldenLzip(t),
+			originalName: "hello.txt.lz",
+			wantFiles:    map[string]string{"hello.txt": "Hello from GNU lzip 1.26!\nSecond line of text.\n"},
+		},
+		{
+			id:           "xar",
+			data:         buildGoldenXAR(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "XAR"},
+		},
+		{
+			id:           "bga",
+			data:         buildGoldenBGA(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "BGA"},
+		},
+		{
+			id:           "nar",
+			data:         buildGoldenNAR(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "NAR"},
+		},
+		{
+			id:           "siva",
+			data:         buildGoldenSiva(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "SIVA"},
+		},
+		{
+			id:           "qfc",
+			data:         buildGoldenQFC(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "QFC"},
+		},
+		{
+			id:           "hmm",
+			data:         buildGoldenHMM(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "HMM"},
+		},
+		{
+			id:           "tpac",
+			data:         buildGoldenTPAC(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "TPAC"},
+		},
+		{
+			id:           "c64lbr",
+			data:         buildGoldenC64LBR(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "C64LBR"},
+		},
+		{
+			id:           "warc",
+			data:         buildGoldenWARC(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0001_warcinfo.txt": "WARC"},
+		},
 	}
+}
+
+func buildGoldenSunBar() []byte {
+	setSum := func(blk []byte) {
+		for i := 48; i < 56; i++ {
+			blk[i] = ' '
+		}
+		var sum int
+		for _, b := range blk {
+			sum += int(b)
+		}
+		copy(blk[48:56], fmt.Sprintf("%06o\x00 ", sum))
+	}
+	var out bytes.Buffer
+	var vhdr [512]byte
+	copy(vhdr[0:8], "0000000\x00")
+	copy(vhdr[24:36], "00000000000\x00")
+	vhdr[65] = 'V'
+	copy(vhdr[67:71], "1\x00\x00\x00")
+	vhdr[71] = '0'
+	setSum(vhdr[:])
+	out.Write(vhdr[:])
+
+	var fhdr [512]byte
+	copy(fhdr[0:8], " 100644\x00")
+	copy(fhdr[24:36], fmt.Sprintf("%011o\x00", 3))
+	fhdr[64] = '0'
+	copy(fhdr[84:], "0\x00")
+	setSum(fhdr[:])
+	out.Write(fhdr[:])
+	var dataBlk [512]byte
+	copy(dataBlk[:], "BAR")
+	out.Write(dataBlk[:])
+	out.Write(make([]byte, 512))
+	return out.Bytes()
+}
+
+func buildGoldenAomBar() []byte {
+	enc16 := func(s string) []byte {
+		u := utf16.Encode([]rune(s))
+		b := make([]byte, len(u)*2)
+		for i, c := range u {
+			binary.LittleEndian.PutUint16(b[i*2:i*2+2], c)
+		}
+		return b
+	}
+	payload := []byte("AOMBAR")
+	var out bytes.Buffer
+	out.Write(make([]byte, 296))
+	dataOff := int64(out.Len())
+	out.Write(payload)
+	tableOff := int64(out.Len())
+	root := enc16(`data\`)
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(root)/2))
+	out.Write(root)
+	_ = binary.Write(&out, binary.LittleEndian, uint32(1))
+	p := enc16("0")
+	_ = binary.Write(&out, binary.LittleEndian, dataOff)
+	_ = binary.Write(&out, binary.LittleEndian, int32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, int32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, int32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, int32(len(p)/2))
+	out.Write(p)
+	_ = binary.Write(&out, binary.LittleEndian, uint32(0))
+	raw := out.Bytes()
+	copy(raw[0:4], "ESPN")
+	binary.LittleEndian.PutUint32(raw[4:8], 6)
+	binary.LittleEndian.PutUint32(raw[8:12], 0x44332211)
+	binary.LittleEndian.PutUint32(raw[280:284], 1)
+	binary.LittleEndian.PutUint64(raw[288:296], uint64(tableOff))
+	return raw
+}
+
+func buildGoldenLzip(t *testing.T) []byte {
+	t.Helper()
+	b, err := base64.StdEncoding.DecodeString("TFpJUAEMACQZSZhvEBWITIn8mZl1NRlpn17XoLJxIeWkQ5VkbSS/OFW0SfT4iFp3q4noh7FejyzNsY3/+5zQAGG9WoQvAAAAAAAAAFQAAAAAAAAA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func buildGoldenXAR() []byte {
+	payload := []byte("XAR")
+	tocXML := `<xar><toc><file id="1"><name>0</name><type>file</type><data><length>3</length><offset>0</offset><size>3</size><encoding style="application/octet-stream"/></data></file></toc></xar>`
+	var zbuf bytes.Buffer
+	zw := zlib.NewWriter(&zbuf)
+	_, _ = zw.Write([]byte(tocXML))
+	_ = zw.Close()
+	var out bytes.Buffer
+	out.WriteString("xar!")
+	_ = binary.Write(&out, binary.BigEndian, uint16(28))
+	_ = binary.Write(&out, binary.BigEndian, uint16(1))
+	_ = binary.Write(&out, binary.BigEndian, uint64(zbuf.Len()))
+	_ = binary.Write(&out, binary.BigEndian, uint64(len(tocXML)))
+	_ = binary.Write(&out, binary.BigEndian, uint32(0))
+	out.Write(zbuf.Bytes())
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenBGA() []byte {
+	payload := []byte("BGA")
+	var gz bytes.Buffer
+	gw := gzip.NewWriter(&gz)
+	_, _ = gw.Write(payload)
+	_ = gw.Close()
+	var body bytes.Buffer
+	body.WriteString("GZIP")
+	_ = binary.Write(&body, binary.LittleEndian, uint32(gz.Len()))
+	_ = binary.Write(&body, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&body, binary.LittleEndian, uint16(0x5821))
+	_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+	body.WriteByte(0x20)
+	body.WriteByte(0)
+	_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&body, binary.LittleEndian, uint16(1))
+	body.WriteByte('0')
+	var sum uint32
+	for _, b := range body.Bytes() {
+		sum += uint32(b)
+	}
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.LittleEndian, sum)
+	out.Write(body.Bytes())
+	out.Write(gz.Bytes())
+	return out.Bytes()
+}
+
+func buildGoldenNAR() []byte {
+	var b bytes.Buffer
+	put := func(s string) {
+		_ = binary.Write(&b, binary.LittleEndian, uint64(len(s)))
+		b.WriteString(s)
+		if rem := len(s) % 8; rem != 0 {
+			b.Write(make([]byte, 8-rem))
+		}
+	}
+	for _, tok := range []string{"nix-archive-1", "(", "type", "directory", "entry", "(", "name", "0", "node", "(", "type", "regular", "contents", "NAR", ")", ")", ")"} {
+		put(tok)
+	}
+	return b.Bytes()
+}
+
+func buildGoldenSiva() []byte {
+	payload := []byte("SIVA")
+	var idx bytes.Buffer
+	idx.WriteString("IBA\x01")
+	_ = binary.Write(&idx, binary.BigEndian, uint32(1))
+	idx.WriteByte('0')
+	_ = binary.Write(&idx, binary.BigEndian, uint32(0o644))
+	_ = binary.Write(&idx, binary.BigEndian, int64(0))
+	_ = binary.Write(&idx, binary.BigEndian, uint64(0))
+	_ = binary.Write(&idx, binary.BigEndian, uint64(len(payload)))
+	_ = binary.Write(&idx, binary.BigEndian, crc32.ChecksumIEEE(payload))
+	_ = binary.Write(&idx, binary.BigEndian, uint32(0))
+	idxSize := uint64(idx.Len() + 24)
+	blkSize := uint64(len(payload)) + idxSize
+	var out bytes.Buffer
+	out.Write(payload)
+	out.Write(idx.Bytes())
+	_ = binary.Write(&out, binary.BigEndian, uint32(1))
+	_ = binary.Write(&out, binary.BigEndian, idxSize)
+	_ = binary.Write(&out, binary.BigEndian, blkSize)
+	_ = binary.Write(&out, binary.BigEndian, crc32.ChecksumIEEE(idx.Bytes()))
+	return out.Bytes()
+}
+
+func buildGoldenQFC() []byte {
+	payload := []byte("QFC")
+	var out bytes.Buffer
+	out.WriteString("QF\x1a")
+	out.WriteByte(0x1a)
+	_ = binary.Write(&out, binary.LittleEndian, crc32.ChecksumIEEE(payload))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(0x58210000))
+	out.WriteByte(0x20) // 1-byte size
+	out.WriteByte(byte(len(payload)))
+	out.WriteByte(1)
+	out.WriteByte('0')
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenHMM() []byte {
+	payload := []byte("HMM")
+	var dir bytes.Buffer
+	dir.WriteByte(1)
+	dir.WriteByte(0)
+	dir.WriteByte('0')
+	_ = binary.Write(&dir, binary.LittleEndian, uint32(40+11))
+	_ = binary.Write(&dir, binary.LittleEndian, uint32(len(payload)))
+	var out bytes.Buffer
+	out.WriteString("HMMSYS PackFile\n")
+	_ = binary.Write(&out, binary.LittleEndian, uint32(0x1a))
+	out.Write(make([]byte, 12))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(1))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(dir.Len()))
+	out.Write(dir.Bytes())
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenTPAC() []byte {
+	var out bytes.Buffer
+	out.Write([]byte{4, 'T', 'P', 'A', 'C', 3, '1', '.', '7'})
+	out.WriteByte(1)
+	var name [12]byte
+	name[0] = '0'
+	out.Write(name[:])
+	_ = binary.Write(&out, binary.LittleEndian, int32(4))
+	out.WriteString("TPAC")
+	return out.Bytes()
+}
+
+func buildGoldenC64LBR() []byte {
+	return []byte("DWB 1 \r0\rP\r 6 \rC64LBR")
+}
+
+func buildGoldenWARC() []byte {
+	return []byte("WARC/1.0\r\nWARC-Type: warcinfo\r\nContent-Type: application/warc-fields\r\nContent-Length: 4\r\n\r\nWARC\r\n\r\n")
 }
 
 func buildGoldenISZ() []byte {
@@ -1441,15 +1737,15 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ace", "ain", "alz", "amg", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "car", "caz",
+		"acb", "ace", "ain", "alz", "amg", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "bar", "bga", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "c64lbr", "car", "caz",
 		"cmz", "compress", "cpio", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hrx", "hyp", "imp", "isz", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzs", "lzw",
-		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw",
-		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qip", "rarc", "rax",
-		"rkv", "sar", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tsc", "uc",
-		"uha", "uue", "wad", "x", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
+		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "isz", "jar",
+		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzip", "lzs", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw", "nar",
+		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qfc", "qip", "rarc", "rax",
+		"rkv", "sar", "siva", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tpac", "tsc", "uc",
+		"uha", "uue", "wad", "warc", "x", "xar", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()
@@ -1644,7 +1940,6 @@ func TestSystemPackageAndLegacyFallbackIdentification(t *testing.T) {
 		{"zstd", []byte{0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x00, 0x00, 0x00}, "zstd"},
 		{"lz4", []byte{0x04, 0x22, 0x4d, 0x18, 0x64, 0x40, 0xa7, 0x00}, "lz4"},
 		{"cab", []byte("MSCF\x00\x00\x00\x00\x20\x00\x00\x00"), "cab"},
-		{"lzip", []byte("LZIP\x01\x0c\x00\x00"), "lzip"},
 		{"rpm", []byte{0xed, 0xab, 0xee, 0xdb, 0x03, 0x00, 0x00, 0x00}, "rpm"},
 	}
 

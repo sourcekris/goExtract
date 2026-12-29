@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	_ "github.com/sourcekris/goExtract/formats/all"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -33,6 +34,20 @@ func main() {
 	timeoutSec := fs.Int("timeout", 15, "Per-archive command timeout in seconds")
 	filterFmt := fs.String("format", "", "Filter gauntlet run to a single format ID")
 	filterSrc := fs.String("source", "", "Filter gauntlet run to a source prefix")
+
+	// Sembiance polite mirror & evaluator flags
+	sembianceDir := fs.String("sembiance-dir", "", "Path to Sembiance mirror directory (default: <corpus>/sembiance)")
+	delaySec := fs.Float64("delay", 1.0, "Polite delay in seconds between HTTP requests (mirror-sembiance)")
+	rateKBps := fs.Int("rate", 1024, "Download bandwidth limit in KB/s, 0=unlimited (mirror-sembiance)")
+	maxFileMB := fs.Int("max-file-mb", 25, "Skip files larger than this size in MiB, 0=unlimited (mirror-sembiance)")
+	maxPerDir := fs.Int("max-per-dir", 0, "Cap files downloaded per directory, 0=unlimited (mirror-sembiance)")
+	maxFiles := fs.Int("max-files", 0, "Cap total files downloaded in one run, 0=unlimited (mirror-sembiance)")
+	mirrorOrder := fs.String("order", "round-robin", "Download ordering: round-robin (breadth-first smallest) or smallest (mirror-sembiance)")
+	filterDir := fs.String("dir", "", "Optional substring filter on Sembiance format directory name")
+	indexOnly := fs.Bool("index-only", false, "Only crawl/update index.json and print size summary (mirror-sembiance)")
+	refreshIndex := fs.Bool("refresh-index", false, "Re-fetch already-indexed Sembiance directories (mirror-sembiance)")
+	dryRun := fs.Bool("dry-run", false, "Print exact skip/download plan without downloading files (mirror-sembiance)")
+	doExtract := fs.Bool("extract", false, "Also run full disk extraction + Zip-Slip verification (test-sembiance)")
 	_ = fs.Parse(os.Args[2:])
 
 	absCorpus, err := filepath.Abs(*corpusDir)
@@ -76,6 +91,31 @@ func main() {
 		if err := runFetchWild(absCorpus, *workers); err != nil {
 			fatal(err)
 		}
+	case "mirror-sembiance":
+		dest := *sembianceDir
+		if dest == "" {
+			dest = filepath.Join(absCorpus, "sembiance")
+		}
+		cfg := SembianceMirrorConfig{
+			DestDir:       dest,
+			Delay:         time.Duration(*delaySec * float64(time.Second)),
+			RateKBps:      *rateKBps,
+			MaxFileBytes:  int64(*maxFileMB) << 20,
+			MaxPerDir:     *maxPerDir,
+			Order:         *mirrorOrder,
+			FilterDir:     *filterDir,
+			IndexOnly:     *indexOnly,
+			RefreshIndex:  *refreshIndex,
+			DryRun:        *dryRun,
+			MaxFilesTotal: *maxFiles,
+		}
+		if err := runMirrorSembiance(cfg); err != nil {
+			fatal(err)
+		}
+	case "test-sembiance":
+		if err := runTestSembiance(absCorpus, *sembianceDir, *binPath, *workers, *timeoutSec, *filterDir, *doExtract); err != nil {
+			fatal(err)
+		}
 	case "run":
 		if err := runGauntlet(absCorpus, *binPath, *workers, *timeoutSec, *filterFmt, *filterSrc); err != nil {
 			fatal(err)
@@ -92,7 +132,7 @@ func main() {
 
 func usage() {
 	fmt.Println("Usage: go run ./tools/gauntlet <command> [flags]")
-	fmt.Println("Commands: harvest, negatives, gen-native, gen-win32, gen-dosbox, gen-sfx, gen-wsl, fetch-wild, run, stats")
+	fmt.Println("Commands: harvest, negatives, gen-native, gen-win32, gen-dosbox, gen-sfx, gen-wsl, fetch-wild, mirror-sembiance, test-sembiance, run, stats")
 }
 
 func fatal(err error) {

@@ -248,7 +248,6 @@ func runNegatives(corpusDir string) error {
 			{"cab", append([]byte("MSCF\x00\x00\x00\x00"), make([]byte, 48)...)},
 			{"rpm", append([]byte{0xed, 0xab, 0xee, 0xdb, 0x03, 0x00}, make([]byte, 90)...)},
 			{"arj", append([]byte{0x60, 0xea, 0x28, 0x00, 0x1e, 0x06, 0x01, 0x00}, make([]byte, 48)...)},
-			{"lzip", append([]byte("LZIP\x01\x0c"), make([]byte, 48)...)},
 			{"lzop", append([]byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 48)...)},
 			{"lrzip", append([]byte("LRZI\x00\x06"), make([]byte, 48)...)},
 			{"rzip", append([]byte("RZIP\x02\x01"), make([]byte, 48)...)},

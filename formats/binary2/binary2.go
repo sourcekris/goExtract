@@ -82,13 +82,17 @@ func parseHeaderAt(r io.ReaderAt, size, pos int64) (ent bnyEntry, filesToFollow 
 	name := string(rawName)
 
 	// Optional GS/OS Native Name at +039 when ProDOS filename is <= 15 chars.
-	if nameLen <= 15 && hdr[39] > 0 && hdr[39] <= 48 {
+	// Guard against space-padded ProDOS filename slots (where hdr[39] == 0x20
+	// and hdr[40..72] are ASCII spaces).
+	if nameLen <= 15 && hdr[24+nameLen] == 0 && hdr[39] > 0 && hdr[39] <= 48 {
 		nLen := int(hdr[39])
 		if isPrintableASCII(hdr[40 : 40+nLen]) {
-			name = string(hdr[40 : 40+nLen])
+			if cand := strings.TrimSpace(string(hdr[40 : 40+nLen])); cand != "" {
+				name = cand
+			}
 		}
 	}
-	name = strings.TrimLeft(strings.ReplaceAll(name, ":", "/"), "/")
+	name = strings.TrimSpace(strings.TrimLeft(strings.ReplaceAll(name, ":", "/"), "/"))
 
 	fileType := hdr[4]
 	modDate := binary.LittleEndian.Uint16(hdr[10:12])

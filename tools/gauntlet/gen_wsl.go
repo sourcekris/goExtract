@@ -155,6 +155,8 @@ func runGenWSL(corpusDir string) error {
 			cmd: fmt.Sprintf(`xz -c "%s" > "%s/std_plain.xz" || true`, txtFile, wOut)},
 		{file: "std_plain.Z", fmtID: "compress", kind: "native", variant: "wsl-compress", profile: "ascii_text", matchMode: "single_content",
 			cmd: fmt.Sprintf(`compress -c "%s" > "%s/std_plain.Z" || true`, txtFile, wOut)},
+		{file: "std_plain.lz", fmtID: "lzip", kind: "native", variant: "wsl-lzip", profile: "ascii_text", matchMode: "single_content",
+			cmd: fmt.Sprintf(`lzip -c "%s" > "%s/std_plain.lz" || true`, txtFile, wOut)},
 		// Raw TAR (USTAR nested + V7 flat)
 		{file: "std_ustar.tar", fmtID: "tar", kind: "native", variant: "wsl-tar-ustar-nested", profile: "multi_nested", matchMode: "exact",
 			cmd: fmt.Sprintf(`cd "%s/multi_nested" && tar --format=ustar -cf "%s/std_ustar.tar" . 2>/dev/null || true`, wPay, wOut)},
@@ -169,6 +171,8 @@ func runGenWSL(corpusDir string) error {
 			cmd: fmt.Sprintf(`cd "%s/multi_nested" && tar -cJf "%s/std_nested.tar.xz" . 2>/dev/null || true`, wPay, wOut)},
 		{file: "std_nested.tar.Z", fmtID: "compress", kind: "native", variant: "wsl-tar-Z-nested", profile: "multi_nested", matchMode: "exact",
 			cmd: fmt.Sprintf(`cd "%s/multi_nested" && tar -cf - . 2>/dev/null | compress -c > "%s/std_nested.tar.Z" || true`, wPay, wOut)},
+		{file: "std_nested.tar.lz", fmtID: "lzip", kind: "native", variant: "wsl-tar-lz-nested", profile: "multi_nested", matchMode: "exact",
+			cmd: fmt.Sprintf(`cd "%s/multi_nested" && tar -cf - . 2>/dev/null | lzip -c > "%s/std_nested.tar.lz" || true`, wPay, wOut)},
 		// ZIP (nested)
 		{file: "std_nested.zip", fmtID: "zip", kind: "native", variant: "wsl-zip-nested", profile: "multi_nested", matchMode: "exact",
 			cmd: fmt.Sprintf(`cd "%s/multi_nested" && zip -qr "%s/std_nested.zip" . 2>/dev/null || true`, wPay, wOut)},
@@ -189,7 +193,6 @@ func runGenWSL(corpusDir string) error {
 	}{
 		{"sys_real.zst", "zstd", fmt.Sprintf(`zstd -q -c "%s" > "%s/sys_real.zst"`, txtFile, wOut)},
 		{"sys_real.lz4", "lz4", fmt.Sprintf(`lz4 -q -c "%s" > "%s/sys_real.lz4"`, txtFile, wOut)},
-		{"sys_real.lz", "lzip", fmt.Sprintf(`lzip -c "%s" > "%s/sys_real.lz"`, txtFile, wOut)},
 		{"sys_real.lzo", "lzop", fmt.Sprintf(`lzop -c "%s" > "%s/sys_real.lzo"`, txtFile, wOut)},
 		{"sys_real.7z", "7z", fmt.Sprintf(`7z a -bd "%s/sys_real.7z" "%s" >/dev/null 2>&1`, wOut, txtFile)},
 	}

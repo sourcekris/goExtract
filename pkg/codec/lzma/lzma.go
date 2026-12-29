@@ -327,12 +327,16 @@ func (ds *decoderState) resetState() {
 // have been emitted (when targetBytes >= 0) or an EOPM marker (dist == 0xFFFFFFFF)
 // is reached. If maxOut > 0, decoding aborts if output would exceed maxOut.
 func (ds *decoderState) decodeInto(rd *rangeDecoder, out *bytes.Buffer, targetBytes, maxOut int64) error {
+	return ds.decodeIntoOpts(rd, out, targetBytes, maxOut, false)
+}
+
+func (ds *decoderState) decodeIntoOpts(rd *rangeDecoder, out *bytes.Buffer, targetBytes, maxOut int64, stopAtMax bool) error {
 	posMask := uint32((1 << uint(ds.props.PB)) - 1)
 	lpMask := uint32((1 << uint(ds.props.LP)) - 1)
 	lcShift := uint(8 - ds.props.LC)
 
 	var written int64
-	for targetBytes < 0 || written < targetBytes {
+	for (targetBytes < 0 || written < targetBytes) && (!stopAtMax || maxOut <= 0 || written < maxOut) {
 		posState := uint32(ds.dict.total) & posMask
 		isMatchIdx := (ds.state << numPosBitsMax) + int(posState)
 		bit, err := rd.decodeBit(&ds.isMatch[isMatchIdx])
@@ -527,7 +531,10 @@ func (ds *decoderState) decodeInto(rd *rangeDecoder, out *bytes.Buffer, targetBy
 			return fmt.Errorf("lzma: match length %d exceeds remaining target %d", length, targetBytes-written)
 		}
 		if maxOut > 0 && written+int64(length) > maxOut {
-			return fmt.Errorf("lzma: decoded output exceeds limit %d", maxOut)
+			if !stopAtMax {
+				return fmt.Errorf("lzma: decoded output exceeds limit %d", maxOut)
+			}
+			length = uint32(maxOut - written)
 		}
 		for i := uint32(0); i < length; i++ {
 			b, err := ds.dict.getByte(ds.rep0)
@@ -569,6 +576,34 @@ func DecodeRaw(r io.Reader, props5 [5]byte, uncompSize int64, maxOut int64) ([]b
 	}
 	if maxOut > 0 && int64(out.Len()) > maxOut {
 		return nil, fmt.Errorf("lzma: decoded output %d exceeds limit %d", out.Len(), maxOut)
+	}
+	return out.Bytes(), nil
+}
+
+// DecodeRawPrefix decodes up to prefixLen uncompressed bytes of a raw LZMA1
+// stream, stopping cleanly once prefixLen bytes have been produced (even mid-match)
+// or when EOPM is reached. Used for bounded format probing and layer peeking.
+func DecodeRawPrefix(r io.Reader, props5 [5]byte, prefixLen int64) ([]byte, error) {
+	if prefixLen <= 0 {
+		return nil, nil
+	}
+	props, err := ParseProperties(props5[0])
+	if err != nil {
+		return nil, err
+	}
+	dictSize := int(binary.LittleEndian.Uint32(props5[1:5]))
+	var rd rangeDecoder
+	if err := rd.init(r); err != nil {
+		return nil, err
+	}
+	dict := newDictionary(dictSize)
+	ds := newDecoderState(props, dict)
+	var out bytes.Buffer
+	if prefixLen <= 16<<20 {
+		out.Grow(int(prefixLen))
+	}
+	if err := ds.decodeIntoOpts(&rd, &out, -1, prefixLen, true); err != nil {
+		return nil, err
 	}
 	return out.Bytes(), nil
 }

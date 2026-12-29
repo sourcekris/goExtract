@@ -3,6 +3,7 @@ package identify_test
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"hash/crc32"
 	"testing"
@@ -315,5 +316,20 @@ func TestSFXScannerSystemPackagesAndNoFalsePositives(t *testing.T) {
 	}
 	if m.Kind != identify.KindUnknown {
 		t.Fatalf("non-executable file with embedded LHA falsely matched %+v, want KindUnknown", m)
+	}
+
+	// 5. Negative test: PE executable with raw bzip2 stream at overlay (e.g. DeployMaster installer)
+	// must NOT falsely match as a standalone raw bzip2 SFX.
+	bzRaw, err := base64.StdEncoding.DecodeString("QlpoOTFBWSZTWZUzeJIAAATdgAAQYAAQADDANiTAMCAAMU0yMTExCgaYnqZHqXlEHXZ3ZMgGfG1Cqn4u5IpwoSEqZvEk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	peBZ2 := append(buildMinimalPE([]byte("installer stub")), append(bzRaw, []byte("TRAILING_INSTALLER_DATA")...)...)
+	m, err = identify.Identify(bytes.NewReader(peBZ2), int64(len(peBZ2)), "setup.exe", "")
+	if err != nil {
+		t.Fatalf("Identify(peBZ2) error: %v", err)
+	}
+	if m.Kind == identify.KindNative {
+		t.Fatalf("PE with raw bzip2 overlay falsely matched native %+v", m)
 	}
 }

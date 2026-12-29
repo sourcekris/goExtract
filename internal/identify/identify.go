@@ -33,6 +33,14 @@ type Match struct {
 	Inner      *Match            `json:"inner,omitempty"`
 }
 
+func isRawStreamFormat(id string) bool {
+	switch id {
+	case "bzip2", "gzip", "compress", "xz", "lzip", "pack", "freeze":
+		return true
+	}
+	return false
+}
+
 // Identify inspects an archive stream using a multi-stage, content-first pipeline:
 //  0. Explicit format override (-f/--format)
 //  1. Native registered format probes (checking offset 0 and any MZ/PE SFX overlay)
@@ -90,6 +98,13 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 		sr := io.NewSectionReader(r, off, subSize)
 		for _, f := range registered {
 			if f.Headerless() {
+				continue
+			}
+			// Raw single-file compression streams are not standalone SFX EXE formats;
+			// skip them at non-zero executable overlay offsets to prevent false
+			// positives on custom installers (e.g. DeployMaster) that embed raw
+			// bzip2/gzip/xz chunks inside proprietary multi-file containers.
+			if off > 0 && isRawStreamFormat(f.ID()) {
 				continue
 			}
 			pr := f.Probe(sr, subSize)

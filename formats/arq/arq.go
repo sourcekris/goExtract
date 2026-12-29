@@ -111,7 +111,9 @@ func parseArchive(r io.ReaderAt, size int64) ([]arqEntry, byte, error) {
 		compSize := int64(binary.LittleEndian.Uint32(meta[10:14]))
 		origSize := int64(binary.LittleEndian.Uint32(meta[14:18]))
 		crcVal := binary.LittleEndian.Uint32(meta[18:22])
-		method := binary.LittleEndian.Uint16(meta[22:24])
+		// meta[22] is the 1-byte compression method (1=Store, 2=Crusher);
+		// meta[23] may hold a non-zero parameter byte (e.g. 0x0A in ARQ v3.0).
+		method := uint16(meta[22])
 		flags := binary.LittleEndian.Uint16(meta[24:26])
 
 		if method != arqMethodStore && method != arqMethodCrusher {

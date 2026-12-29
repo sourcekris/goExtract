@@ -1,6 +1,6 @@
 # goExtract Corpus Gauntlet (`tools/gauntlet`)
 
-`tools/gauntlet` is the black-box end-to-end corpus generator and test harness for `goextract`. It builds a content-addressed archive corpus covering all **112 native formats** (104 legacy + 8 stdlib/zero-dep Unix formats), unsupported common system-package negative controls, real-world wild samples, and adversarial inputs, then exercises the compiled `goextract` CLI against every file without trusting filenames.
+`tools/gauntlet` is the black-box end-to-end corpus generator and test harness for `goextract`. It builds a content-addressed archive corpus covering all **124 native formats**, unsupported common system-package negative controls, real-world wild samples, and adversarial inputs, then exercises the compiled `goextract` CLI against every file without trusting filenames.
 
 ## What It Verifies
 
@@ -49,6 +49,32 @@ go run ./tools/gauntlet stats
 go run ./tools/gauntlet run -workers 8
 ```
 
+### Sembiance Archive Mirror & Evaluation
+
+To slowly and respectfully mirror all 797 archive format directories from `https://sembiance.com/fileFormatSamples/archive/` into `corpus/sembiance/` (already gitignored):
+
+```bash
+# Phase 1: Crawl only the 797 HTML directory listings into corpus/sembiance/index.json (~15 min, <5 MB)
+go run ./tools/gauntlet mirror-sembiance -index-only
+
+# Preview what is already downloaded vs remaining without making any download requests
+go run ./tools/gauntlet mirror-sembiance -dry-run
+
+# Phase 2: Resume/download remaining files politely (1 connection, 1s delay + jitter, 1 MB/s cap, <= 25 MiB, breadth-first smallest-first)
+# Already-downloaded files matching byte size on disk are skipped automatically; safe to Ctrl+C and resume anytime.
+go run ./tools/gauntlet mirror-sembiance
+
+# Or mirror EVERY file including >25 MiB disk images (-max-file-mb 0)
+go run ./tools/gauntlet mirror-sembiance -max-file-mb 0
+
+# Optional: test on a single format folder first
+go run ./tools/gauntlet mirror-sembiance -dir ageOfEmpires3BAR
+go run ./tools/gauntlet test-sembiance -dir ageOfEmpires3BAR -extract
+
+# Full evaluation across everything mirrored so far -> corpus/reports/sembiance.md
+go run ./tools/gauntlet test-sembiance -workers 8
+```
+
 ### Filtering Runs During Development
 
 ```bash
@@ -76,8 +102,10 @@ go run ./tools/gauntlet run -bin ./goextract.exe -workers 8
 | `gen-dosbox` | Runs parallel headless DOSBox batches across 46 real MS-DOS archivers (flat, recursive subdirectory, and 14 real SFX modes). |
 | `gen-sfx` | Fast standalone track that runs only the 17 real Win32 (`lza`, `sqx`, `uha`) and MS-DOS (`arhangel`, `bsa`, `car`, `dwc`, `esp`, `gsarc`, `hyp`, `jrc`, `lhark`, `lzs`, `nsk`, `rax`, `sky`, `sqz`) SFX generators. |
 | `fetch-wild` | Downloads curated public real-world legacy archives from GitHub test suites and public HTTP indices. |
+| `mirror-sembiance` | Politely, resumably mirrors `https://sembiance.com/fileFormatSamples/archive/` into `corpus/sembiance/` (1 connection, `1s` delay + jitter, `1 MB/s` cap, `25 MiB` max file default, breadth-first smallest-first). |
+| `test-sembiance` | Evaluates the compiled `goextract` CLI against every mirrored Sembiance sample (`identify` + `test`, optional `-extract` Zip-Slip audit) and writes `corpus/reports/sembiance.md` + `.json`. |
 | `run` | Builds `goextract` (if `-bin` is omitted), executes the full black-box gauntlet, and writes reports to `corpus/reports/`. |
-| `stats` | Prints corpus counts by source, native format coverage (`112 / 112`), subdirectory-verified formats (`72`), and real-tool SFX-verified formats (`17`). |
+| `stats` | Prints corpus counts by source, native format coverage (`124 / 124`), subdirectory-verified formats (`81`), and real-tool SFX-verified formats (`17`). |
 
 ### Common Flags
 

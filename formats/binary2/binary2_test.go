@@ -88,3 +88,21 @@ func TestBinaryIIChainedAndPhantom(t *testing.T) {
 		t.Fatalf("expected ConfidenceNone for bad magic, got %v", pr2.Confidence)
 	}
 }
+
+func TestBinaryIISpacePaddedName(t *testing.T) {
+	payload := []byte("ProDOS space-padded header test")
+	raw := buildMember("BIMAGE", 0x06, payload, 0, 0)
+	// Simulate Apple II shrinkers that space-pad bytes 24+nameLen..87 with 0x20.
+	for i := 24 + len("BIMAGE"); i < 88; i++ {
+		raw[i] = ' '
+	}
+
+	f := &Format{}
+	entries, err := f.List(bytes.NewReader(raw), int64(len(raw)), format.ExtractOptions{})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name != "BIMAGE" {
+		t.Fatalf("entries = %+v, want single entry named BIMAGE", entries)
+	}
+}
