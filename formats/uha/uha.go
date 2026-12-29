@@ -305,6 +305,12 @@ func readUHAMembers(r io.ReaderAt, h *uhaHeader) ([]uhaMember, error) {
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
+	if h2, err := parseUHA02Header(r, size); err == nil {
+		return format.ProbeResult{
+			Confidence: format.ConfidenceExact,
+			Variant:    "UHARC 0.2 (" + uha02CodecName(h2.method) + ")",
+		}
+	}
 	h, err := parseUHAHeader(r, size)
 	if err != nil {
 		// Recognize older UHARC or encrypted headers heuristically if magic matches.
@@ -332,6 +338,25 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {
+	if h2, err := parseUHA02Header(r, size); err == nil {
+		members, err := readUHA02Members(r, h2)
+		if err != nil {
+			return nil, err
+		}
+		method := uha02CodecName(h2.method)
+		out := make([]format.Entry, 0, len(members))
+		for _, m := range members {
+			out = append(out, format.Entry{
+				Name:    m.name,
+				Size:    int64(m.size),
+				ModTime: m.modTime,
+				Method:  method,
+				CRC:     m.crc,
+				HasCRC:  true,
+			})
+		}
+		return out, nil
+	}
 	h, err := parseUHAHeader(r, size)
 	if err != nil {
 		return nil, err
@@ -356,6 +381,9 @@ func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]
 }
 
 func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts format.ExtractOptions) error {
+	if h2, err := parseUHA02Header(r, size); err == nil {
+		return extractUHA02(r, size, h2, sink)
+	}
 	h, err := parseUHAHeader(r, size)
 	if err != nil {
 		return err

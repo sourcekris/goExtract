@@ -16,10 +16,16 @@ import (
 )
 
 var (
-	sig9d89  = []byte{0x9d, 0x89}
-	sigDLZ   = []byte("dlz")
-	sigInt21 = []byte{0xb4, 0x4c, 0xcd, 0x21}
-	sigOld   = []byte{0xfd, 0xf3, 0xa5, 0xfc, 0x8b, 0xf7, 0xbf, 0x00}
+	sig9d89   = []byte{0x9d, 0x89}
+	sigDLZ    = []byte("dlz")
+	sigInt21  = []byte{0xb4, 0x4c, 0xcd, 0x21}
+	sigOld    = []byte{0xfd, 0xf3, 0xa5, 0xfc, 0x8b, 0xf7, 0xbf, 0x00}
+	sigEXELdr = []byte{0xfc, 0x06, 0x1e, 0x0e, 0x8c, 0xc8, 0x01, 0x06}
+	sigEXEMov = []byte{
+		0x8e, 0xdb, 0x8e, 0xc0, 0x33, 0xf6, 0x33, 0xff,
+		0xb9, 0x08, 0x00, 0xf3, 0xa5, 0x4b, 0x48, 0x4a,
+		0x79, 0xee, 0x8e, 0xc3, 0x8e, 0xd8, 0xbe,
+	}
 )
 
 func init() {
@@ -39,8 +45,10 @@ func (f *Format) Headerless() bool     { return false }
 type dietHeader struct {
 	variant      string
 	isCOM        bool
+	isEXE        bool
 	dlzPosKnown  bool
 	dlzPos       int64
+	verifyCRCNow bool
 	crcPos       int64
 	cmprPos      int64
 	cmprLen      int64
@@ -82,11 +90,18 @@ func parseHeader(r io.ReaderAt, size int64) (*dietHeader, error) {
 		h.variant = "data-v1.02"
 		h.dlzPosKnown = true
 		h.dlzPos = 2
-	case buf[0] == 0xbe && len(buf) >= 38 && bytes.Equal(buf[17:25], sigOld) && bytes.Equal(buf[35:38], sigDLZ):
+	case buf[0] == 0xbe && len(buf) >= 46 && bytes.Equal(buf[17:25], sigOld) && bytes.Equal(buf[35:38], sigDLZ):
 		h.variant = "com-v1.02"
 		h.isCOM = true
 		h.dlzPosKnown = true
 		h.dlzPos = 35
+	case buf[0] == 0xbe && len(buf) >= 46 && bytes.Equal(buf[17:25], sigOld) && buf[32] == 0xe9:
+		// Disguised DIET v1.02-1.20 COM (no literal "dlz" tag at 35..37); validate CRC-16 in parseHeader.
+		h.variant = "com-v1.02"
+		h.isCOM = true
+		h.dlzPosKnown = true
+		h.dlzPos = 35
+		h.verifyCRCNow = true
 	case buf[0] == 0xbf && len(buf) >= 37 && bytes.Equal(buf[17:25], sigOld):
 		h.variant = "com-v1.00"
 		h.isCOM = true
@@ -97,6 +112,34 @@ func parseHeader(r io.ReaderAt, size int64) (*dietHeader, error) {
 		h.isCOM = true
 		h.dlzPosKnown = true
 		h.dlzPos = 65
+	case buf[0] == 'M' && buf[1] == 'Z' && size >= 128:
+		hdrPar := int64(binary.LittleEndian.Uint16(buf[8:10]))
+		ip := int64(binary.LittleEndian.Uint16(buf[20:22]))
+		cs := int64(int16(binary.LittleEndian.Uint16(buf[22:24])))
+		ep := hdrPar*16 + cs*16 + ip
+		if ep < 28 || ep+55 > size {
+			return nil, fmt.Errorf("diet: unrecognized MZ executable")
+		}
+		stubLen := int64(66)
+		if ep+stubLen > size {
+			stubLen = size - ep
+		}
+		stub := make([]byte, int(stubLen))
+		if _, err := r.ReadAt(stub, ep); err != nil {
+			return nil, err
+		}
+		if len(stub) < 55 || !bytes.Equal(stub[0:8], sigEXELdr) || !bytes.Equal(stub[20:43], sigEXEMov) {
+			return nil, fmt.Errorf("diet: unrecognized MZ executable")
+		}
+		h.isEXE = true
+		if len(stub) >= 66 && bytes.Equal(stub[55:58], sigDLZ) {
+			h.variant = "exe-v1.02"
+			h.dlzPosKnown = true
+			h.dlzPos = ep + 55
+		} else {
+			h.variant = "exe-v1.00"
+			h.cmprPos = ep + 55
+		}
 	default:
 		return nil, fmt.Errorf("diet: unrecognized signature")
 	}
@@ -120,7 +163,7 @@ func parseHeader(r io.ReaderAt, size int64) (*dietHeader, error) {
 		h.origLen = (int64(dlz[8]&0xfc) << 14) | int64(binary.LittleEndian.Uint16(dlz[9:11]))
 		h.origLenKnown = true
 		h.cmprPos = h.dlzPos + 11
-	} else {
+	} else if !h.isEXE {
 		var crcBuf [2]byte
 		if _, err := r.ReadAt(crcBuf[:], h.crcPos); err != nil {
 			return nil, err
@@ -133,6 +176,18 @@ func parseHeader(r io.ReaderAt, size int64) (*dietHeader, error) {
 	}
 	if h.cmprLenKnown && h.cmprPos+h.cmprLen > size {
 		return nil, fmt.Errorf("diet: compressed data exceeds archive size")
+	}
+	if h.verifyCRCNow {
+		if h.cmprLen == 0 {
+			return nil, fmt.Errorf("diet: empty disguised COM payload")
+		}
+		comp, err := archiveutil.ReadSlice(r, size, h.cmprPos, h.cmprLen)
+		if err != nil {
+			return nil, err
+		}
+		if crc16.ChecksumARC(comp) != h.crcReported {
+			return nil, fmt.Errorf("diet: disguised COM CRC-16 mismatch")
+		}
 	}
 	return h, nil
 }
@@ -209,7 +264,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		}
 	}
 
-	out, err := decompressDIET(comp, h.origLen, h.origLenKnown)
+	out, err := decompressDIET(comp, h.origLen, h.origLenKnown, h.isEXE)
 	if err != nil {
 		return err
 	}
@@ -302,7 +357,7 @@ func (d *dietReader) readMatchLen() int {
 	return 17 + int(d.getByte())
 }
 
-func decompressDIET(src []byte, expectedLen int64, lenKnown bool) ([]byte, error) {
+func decompressDIET(src []byte, expectedLen int64, lenKnown, allowSegRefresh bool) ([]byte, error) {
 	const winSize = 8192
 	const winMask = winSize - 1
 	var win [winSize]byte
@@ -364,6 +419,11 @@ func decompressDIET(src []byte, expectedLen int64, lenKnown bool) ([]byte, error
 				if a2 == 0 {
 					// Stop code: 00 [FF] 00
 					break
+				}
+				if allowSegRefresh {
+					// Segment refresh (00 [FF] 01) resets 16-bit DOS segment registers;
+					// it is a no-op in a flat buffer.
+					continue
 				}
 				return nil, fmt.Errorf("diet: unsupported segment refresh code in non-EXE stream")
 			}

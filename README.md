@@ -74,7 +74,7 @@ goextract formats
 | `crlzh` | CP/M CrLZH (v1 & v2 Adaptive LZHUF) | `.yyy` | Content (`76 FD` + header check) |
 | `cru` | PocketWare CRUSH | `.cru` | Content (`CRUSH v*`) |
 | `crunch` | CP/M Crunch (v1 & v2 LZW + RLE90) | `.zzz`, `.crn` | Content (`76 FE` + header check) |
-| `diet` | DIET Compressed File (Teddy Matsumoto v1.00–v1.45 data & COM, CRC-16/ARC) | `.diet`, `.dlz` | Content (`B4 4C CD 21 9D 89` / `9D 89 dlz` / COM stubs) |
+| `diet` | DIET Compressed File (Teddy Matsumoto v1.00–v1.45 data, COM & EXE, CRC-16/ARC) | `.diet`, `.dlz` | Content (`B4 4C CD 21 9D 89` / `9D 89 dlz` / COM & MZ EXE stubs) |
 | `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
 | `dzip` | Dzip Archive (v2/v3 Store, Zlib, directories, Quake PAK, CRC-32) | `.dz` | Content (`DZ` + version & directory validation) |
 | `edipack` | EDI Install Pack (EDILZSS1, EDILZSS2 & EDI LZSSLib) | `.edi`, `.lz1`, `.lz2` | Content (`EDILZSS1`/`EDILZSS2`) |
@@ -108,7 +108,7 @@ goextract formats
 | `lzz` | ChiefLZ Single Archive (Dr. Abimbola Olowofoyeku Store & ChiefLZ adaptive Huffman+LZ77) | `.lzz` | Content (`08 "aChiefM#"` + header validation) |
 | `macbinary` | MacBinary (I / II / III) | `.bin`, `.macbin` | Content (128B header + `mBIN` / CRC-16) |
 | `mar` | Melting Pot Archiver (Store, LZH, BWT, PPM + Delta) | `.mar` | Content (`MAr0`) |
-| `mdcd` | MDCD Archive (Store, LZW/LZD, CRC-16/XMODEM) | `.md`, `.mdcd` | Content (`MDmd`) |
+| `mdcd` | MDCD Archive (DOS LE & Mac/Links BE `.crs`; Store, LZW/LZD, CRC-16/XMODEM) | `.md`, `.mdcd`, `.crs` | Content (`MDmd` + LE/BE header validation) |
 | `micrognosis` | Micrognosis Compression Archiver (v1.0 `-ah0-`, `-hf0-`, `-ari-`, `-lh0-`/`-lh4-`/`-lh5-`) | `.mar` | Content (LHA checksum + `-ah0-`/`-hf0-`/`-ari-` or Stratus header) |
 | `mozmar` | Mozilla Archive (MAR1 update container) | `.mar` | Content (`MAR1` + big-endian index bounds) |
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
@@ -144,7 +144,7 @@ goextract formats
 | `tpac` | TPAC Archive (Tim Gordon Turbo Pascal v1.x) | `.pac` | Content (`\x04TPAC\x03X.Y` + entry chain validation) |
 | `tsc` | TSComp (PKWARE DCL Implode) | `.tsc` | Content (`65 5D 13 8C 08 01`) |
 | `uc` | UltraCompressor II (Ultra LZ77/Huffman, Delta, SuperMaster & Masters) | `.uc`, `.uc2` | Content (`UC2\x1a` + length checksum & CDir) |
-| `uha` | UHARC Archive (Uwe Herklotz v0.6b Store, RLE, LZ78, LZP, ALZ `-m1`–`-m3` + EXE/MM/Fax filters, solid) | `.uha` | Content (`UHA\x06` + header & metadata validation) |
+| `uha` | UHARC Archive (Uwe Herklotz v0.2 & v0.6b Store, RLE, LZW, LZ78, LZP, ALZ `-m1`–`-m3` + EXE/MM/Fax filters, solid) | `.uha` | Content (`UHA\x02`/`UHA\x06` + header & metadata validation) |
 | `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
 | `wad` | Doom / Quake / Half-Life WAD (`IWAD`, `PWAD`, `WAD2`, `WAD3`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD`/`WAD2`/`WAD3` + directory table validation) |
 | `warc` | Web Archive (ISO 28500 `WARC/1.0` & `WARC/1.1` record extraction) | `.warc` | Content (`WARC/1.0`/`WARC/1.1` + `Content-Length` framing) |

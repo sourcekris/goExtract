@@ -38,6 +38,7 @@ type mdcdEntry struct {
 	cmprLen    int64
 	dataOffset int64
 	crc16      uint16
+	hasCRC     bool
 	modTime    time.Time
 }
 
@@ -77,15 +78,24 @@ func parseArchive(r io.ReaderAt, size int64) ([]mdcdEntry, error) {
 			break
 		}
 
-		var lead [8]byte
+		var lead [10]byte
 		if _, err := r.ReadAt(lead[:], pos); err != nil {
 			return nil, fmt.Errorf("mdcd: read header lead: %w", err)
 		}
-		hdrType := lead[5]
-		if hdrType != 1 {
-			return nil, fmt.Errorf("mdcd: unsupported header type %d at offset %d", hdrType, pos)
-		}
+		// Detect big-endian MDCD v1.0 (used by Mac / Links Pro .CRS archives):
+		// lead[5] is method (0=Store, 1=LZD), lead[6:8] == {0x01, 0x00}, and hdrLen is BE uint16 at lead[8:10].
 		hdrLen := int64(binary.LittleEndian.Uint16(lead[6:8]))
+		bigEndian := false
+		if hdrLen < minHeaderLen {
+			beLen := int64(binary.BigEndian.Uint16(lead[8:10]))
+			if lead[5] <= 1 && lead[6] == 0x01 && lead[7] == 0x00 && beLen >= minHeaderLen && pos+beLen <= size {
+				hdrLen = beLen
+				bigEndian = true
+			}
+		}
+		if !bigEndian && lead[5] != 1 {
+			return nil, fmt.Errorf("mdcd: unsupported header type %d at offset %d", lead[5], pos)
+		}
 		if hdrLen < minHeaderLen || pos+hdrLen > size {
 			return nil, fmt.Errorf("mdcd: invalid header length %d at offset %d", hdrLen, pos)
 		}
@@ -95,53 +105,84 @@ func parseArchive(r io.ReaderAt, size int64) ([]mdcdEntry, error) {
 			return nil, fmt.Errorf("mdcd: read member header: %w", err)
 		}
 
-		// Layout:
-		// 0..4: "MDmd"
-		// 4: version, 5: hdrType(1), 6..8: hdrLen
-		// 8..24: 16 bytes reserved
-		// 24: method (0=Store, 1=LZD)
-		// 25..29: origLen, 29..33: cmprLen
-		// 33..35: DOS attr
-		// 35..37: DOS time, 37..39: DOS date
-		// 39..41: CRC-16/XMODEM
-		// 41: nameLen (<=12), 42..54: filename
-		// 54: optional pathLen, 55..55+pathLen: path
-		method := hdr[24]
-		if method > 1 {
-			return nil, fmt.Errorf("mdcd: unsupported compression method %d", method)
-		}
-		origLen := int64(binary.LittleEndian.Uint32(hdr[25:29]))
-		cmprLen := int64(binary.LittleEndian.Uint32(hdr[29:33]))
-		dosTime := binary.LittleEndian.Uint16(hdr[35:37])
-		dosDate := binary.LittleEndian.Uint16(hdr[37:39])
-		crcVal := binary.LittleEndian.Uint16(hdr[39:41])
+		var method byte
+		var origLen, cmprLen int64
+		var dosTime, dosDate, crcVal uint16
+		var hasCRC bool
+		var fullName string
 
-		nameLen := int(hdr[41])
-		if nameLen == 0 || nameLen > 12 {
-			return nil, fmt.Errorf("mdcd: invalid filename length %d", nameLen)
-		}
-		baseName := string(bytes.TrimRight(hdr[42:42+nameLen], "\x00"))
-		if baseName == "" {
-			return nil, fmt.Errorf("mdcd: empty filename at offset %d", pos)
-		}
-
-		fullName := baseName
-		if hdrLen >= 55 {
-			pathLen := int(hdr[54])
-			if 55+pathLen > len(hdr) {
-				pathLen = len(hdr) - 55
+		if bigEndian {
+			// Big-endian MDCD v1.0 layout (e.g. Links 386/Mac .CRS):
+			// 0..4: "MDmd", 4: ver(10), 5: method(0=Store,1=LZD), 6: hdrType(1), 7: 0
+			// 8..10: BE hdrLen (typically 122), 24..28: BE origLen, 28..32: BE cmprLen
+			// 38..40: BE crc16 (0 when unused), 40: nameLen, 41..41+nameLen: filename
+			method = hdr[5]
+			if method > 1 {
+				return nil, fmt.Errorf("mdcd: unsupported compression method %d", method)
 			}
-			if pathLen > 0 {
-				pathStr := string(bytes.TrimRight(hdr[55:55+pathLen], "\x00"))
-				// MDCD.EXE stores full DOS paths like "E:\DIR\SUB\"; strip drive letter
-				// and leading/trailing slashes so relative subdirectories are preserved.
-				if len(pathStr) >= 2 && pathStr[1] == ':' {
-					pathStr = pathStr[2:]
+			origLen = int64(binary.BigEndian.Uint32(hdr[24:28]))
+			cmprLen = int64(binary.BigEndian.Uint32(hdr[28:32]))
+			crcVal = binary.BigEndian.Uint16(hdr[38:40])
+			hasCRC = crcVal != 0
+			nameLen := int(hdr[40])
+			if nameLen == 0 || nameLen > 12 || 41+nameLen > len(hdr) {
+				return nil, fmt.Errorf("mdcd: invalid filename length %d", nameLen)
+			}
+			baseName := strings.TrimSpace(string(bytes.TrimRight(hdr[41:41+nameLen], "\x00")))
+			if baseName == "" {
+				return nil, fmt.Errorf("mdcd: empty filename at offset %d", pos)
+			}
+			fullName = baseName
+		} else {
+			// Standard DOS little-endian MDCD layout:
+			// 0..4: "MDmd"
+			// 4: version, 5: hdrType(1), 6..8: hdrLen
+			// 8..24: 16 bytes reserved
+			// 24: method (0=Store, 1=LZD)
+			// 25..29: origLen, 29..33: cmprLen
+			// 33..35: DOS attr
+			// 35..37: DOS time, 37..39: DOS date
+			// 39..41: CRC-16/XMODEM
+			// 41: nameLen (<=12), 42..54: filename
+			// 54: optional pathLen, 55..55+pathLen: path
+			method = hdr[24]
+			if method > 1 {
+				return nil, fmt.Errorf("mdcd: unsupported compression method %d", method)
+			}
+			origLen = int64(binary.LittleEndian.Uint32(hdr[25:29]))
+			cmprLen = int64(binary.LittleEndian.Uint32(hdr[29:33]))
+			dosTime = binary.LittleEndian.Uint16(hdr[35:37])
+			dosDate = binary.LittleEndian.Uint16(hdr[37:39])
+			crcVal = binary.LittleEndian.Uint16(hdr[39:41])
+			hasCRC = !(method == 0 && crcVal == 0)
+
+			nameLen := int(hdr[41])
+			if nameLen == 0 || nameLen > 12 {
+				return nil, fmt.Errorf("mdcd: invalid filename length %d", nameLen)
+			}
+			baseName := string(bytes.TrimRight(hdr[42:42+nameLen], "\x00"))
+			if baseName == "" {
+				return nil, fmt.Errorf("mdcd: empty filename at offset %d", pos)
+			}
+
+			fullName = baseName
+			if hdrLen >= 55 {
+				pathLen := int(hdr[54])
+				if 55+pathLen > len(hdr) {
+					pathLen = len(hdr) - 55
 				}
-				pathStr = strings.ReplaceAll(pathStr, "\\", "/")
-				pathStr = strings.Trim(pathStr, "/")
-				if pathStr != "" {
-					fullName = pathStr + "/" + baseName
+				if pathLen > 0 {
+					pathStr := string(bytes.TrimRight(hdr[55:55+pathLen], "\x00"))
+					// MDCD.EXE stores full DOS paths like "E:\DIR\SUB\"; strip drive letter
+					// and leading/trailing slashes so relative subdirectories are preserved.
+					if len(pathStr) >= 2 && pathStr[1] == ':' {
+						pathStr = pathStr[2:]
+					}
+					pathStr = strings.ReplaceAll(pathStr, "\\", "/")
+					pathStr = strings.Trim(pathStr, "/")
+					if pathStr != "" {
+						fullName = pathStr + "/" + baseName
+					}
 				}
 			}
 		}
@@ -158,6 +199,7 @@ func parseArchive(r io.ReaderAt, size int64) ([]mdcdEntry, error) {
 			cmprLen:    cmprLen,
 			dataOffset: dataOff,
 			crc16:      crcVal,
+			hasCRC:     hasCRC,
 			modTime:    archtime.FromDOSParts(dosDate, dosTime),
 		})
 		pos = dataOff + cmprLen
@@ -194,7 +236,7 @@ func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]for
 			ModTime:        it.modTime,
 			Method:         methodName(it.method),
 			CRC:            uint32(it.crc16),
-			HasCRC:         !(it.method == 0 && it.crc16 == 0),
+			HasCRC:         it.hasCRC,
 		}
 	}
 	return out, nil
@@ -224,9 +266,10 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		}
 
 		raw := out.Bytes()
-		// MDCD 1.0 did not validate CRCs for stored files and some archives leave it 0.
-		checkCRC := !(it.method == 0 && it.crc16 == 0)
-		if checkCRC {
+		if int64(len(raw)) != it.origLen {
+			return fmt.Errorf("mdcd: size mismatch for %q (got %d, want %d)", it.name, len(raw), it.origLen)
+		}
+		if it.hasCRC {
 			if got := crc16.ChecksumXMODEM(raw); got != it.crc16 {
 				return fmt.Errorf("mdcd: CRC-16 mismatch for %q (expected %04X, got %04X)", it.name, it.crc16, got)
 			}
@@ -239,7 +282,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			ModTime:        it.modTime,
 			Method:         methodName(it.method),
 			CRC:            uint32(it.crc16),
-			HasCRC:         checkCRC,
+			HasCRC:         it.hasCRC,
 		}
 		if err := sink.WriteEntry(entry, bytes.NewReader(raw)); err != nil {
 			return err

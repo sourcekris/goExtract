@@ -3,7 +3,9 @@ package uha
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"hash/crc32"
 	"strings"
 	"testing"
 
@@ -129,5 +131,219 @@ func TestUHAEncryptedPPMAndCorruption(t *testing.T) {
 		_ = f.Probe(r, int64(n))
 		_, _ = f.List(r, int64(n), format.ExtractOptions{})
 		_ = f.Extract(r, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+	}
+}
+
+// encodeUHA02LZWLiterals encodes data as valid UHARC 0.2 LSB-first LZW literal codes.
+func encodeUHA02LZWLiterals(data []byte, method byte) []byte {
+	if len(data) == 0 {
+		return nil
+	}
+	maxBits := uint(method) + 8
+	maxCode := (uint32(1) << maxBits) - 1
+	var out []byte
+	var bitbuf uint64
+	var bitcnt uint
+	writeBits := func(v uint32, n uint) {
+		bitbuf |= uint64(v) << bitcnt
+		bitcnt += n
+		for bitcnt >= 8 {
+			out = append(out, byte(bitbuf))
+			bitbuf >>= 8
+			bitcnt -= 8
+		}
+	}
+	putCode := func(code uint32, w1 uint, ncode, var2 uint32) {
+		var thresh uint32
+		if var2 < ncode {
+			thresh = ncode - var2
+		}
+		if code+1 < thresh {
+			writeBits(code, w1)
+			return
+		}
+		half := uint32(1) << w1
+		if code < half {
+			writeBits(code, w1)
+			writeBits(0, 1)
+		} else {
+			writeBits((ncode-1)-code, w1)
+			writeBits(1, 1)
+		}
+	}
+
+	bits := uint(9)
+	ncode := uint32(1) << bits
+	w1 := bits - 1
+	nextFree := uint32(0x102)
+	var2 := uint32(0x102)
+
+	putCode(uint32(data[0]), w1, ncode, var2)
+	var2++
+	for i := 1; i < len(data); i++ {
+		putCode(uint32(data[i]), w1, ncode, var2)
+		nextFree++
+		if nextFree == ncode && bits < maxBits {
+			ncode <<= 1
+			bits++
+			w1 = bits - 1
+		}
+		if var2 <= maxCode {
+			var2++
+		}
+	}
+	if bitcnt > 0 {
+		out = append(out, byte(bitbuf))
+	}
+	return out
+}
+
+func buildUHA02Archive(t *testing.T, method byte, dirs []string, files []struct {
+	dirIdx uint16
+	name   string
+	data   []byte
+}, solidStream []byte) []byte {
+	t.Helper()
+	fc := len(files)
+	tab0 := make([]byte, 4*fc)
+	var tab1 bytes.Buffer
+	for _, d := range dirs {
+		tab1.WriteByte(byte(len(d)))
+		tab1.WriteString(d)
+	}
+	for _, f := range files {
+		tab1.WriteByte(byte(len(f.name)))
+		tab1.WriteString(f.name)
+	}
+	tab1Raw := tab1.Bytes()
+	tab2 := make([]byte, 4*fc)
+	tab3 := make([]byte, 7*fc)
+	var prev uint32
+	var total uint32
+	for i, f := range files {
+		sz := uint32(len(f.data))
+		total += sz
+		binary.LittleEndian.PutUint32(tab0[4*i:4*i+4], crc32.ChecksumIEEE(f.data))
+		delta := prev - sz
+		prev = sz
+		binary.LittleEndian.PutUint32(tab3[4*i:4*i+4], delta)
+		tab3[4*fc+i] = byte(f.dirIdx & 0xFF)
+		tab3[5*fc+i] = byte(f.dirIdx >> 8)
+		tab3[6*fc+i] = 0x20
+	}
+
+	c := crc32.Update(0, crc32.IEEETable, tab0)
+	c = crc32.Update(c, crc32.IEEETable, tab1Raw)
+	c = crc32.Update(c, crc32.IEEETable, tab2)
+	c = crc32.Update(c, crc32.IEEETable, tab3)
+
+	enc0 := append([]byte(nil), tab0...)
+	uha02Descramble(enc0) // XOR cipher is symmetric
+	enc1 := encodeUHA02LZWLiterals(tab1Raw, 7)
+	uha02Descramble(enc1)
+	enc2 := encodeUHA02LZWLiterals(tab2, 2)
+	uha02Descramble(enc2)
+	enc3 := encodeUHA02LZWLiterals(tab3, 7)
+	uha02Descramble(enc3)
+
+	var dec [uhaHdrLenV2]byte
+	copy(dec[0:4], []byte{'U', 'H', 'A', 2})
+	dec[9] = method
+	binary.LittleEndian.PutUint16(dec[10:12], uint16(len(dirs)))
+	binary.LittleEndian.PutUint32(dec[12:16], uint32(fc))
+	binary.LittleEndian.PutUint32(dec[16:20], total)
+	binary.LittleEndian.PutUint32(dec[20:24], uint32(len(solidStream)))
+	binary.LittleEndian.PutUint32(dec[24:28], uint32(len(tab1Raw)))
+	binary.LittleEndian.PutUint32(dec[28:32], uint32(len(enc1)))
+	binary.LittleEndian.PutUint32(dec[32:36], uint32(len(enc2)))
+	binary.LittleEndian.PutUint32(dec[36:40], uint32(len(enc3)))
+	binary.LittleEndian.PutUint32(dec[40:44], c)
+	hdrCRC := crc32.ChecksumIEEE(dec[4:44])
+	binary.LittleEndian.PutUint32(dec[44:48], hdrCRC)
+
+	var rawHdr [uhaHdrLenV2]byte
+	copy(rawHdr[:], dec[:])
+	key := rawHdr[44]
+	for i := 0; i < 40; i++ {
+		rawHdr[4+i] = dec[4+i] ^ byte(uint32(key)+uint32(i*i))
+	}
+
+	var arc bytes.Buffer
+	arc.Write(rawHdr[:])
+	arc.Write(solidStream)
+	arc.Write(enc0)
+	arc.Write(enc1)
+	arc.Write(enc2)
+	arc.Write(enc3)
+	return arc.Bytes()
+}
+
+func TestUHA02SyntheticAndFilters(t *testing.T) {
+	f := &Format{}
+	files := []struct {
+		dirIdx uint16
+		name   string
+		data   []byte
+	}{
+		{0, "HELLO.TXT", []byte("Hello from UHARC 0.2!")},
+		{1, "NESTED.BIN", []byte("0123456789ABCDEF")},
+	}
+	solidRaw := append(append([]byte(nil), files[0].data...), files[1].data...)
+
+	for _, tc := range []struct {
+		name        string
+		method      byte
+		stream      []byte
+		wantVariant string
+	}{
+		{"Store", 0, solidRaw, "UHARC 0.2 (Store)"},
+		{"LZW_M2", 2, encodeUHA02LZWLiterals(solidRaw, 2), "UHARC 0.2 (LZW)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			arc := buildUHA02Archive(t, tc.method, []string{"", `SUB\DIR`}, files, tc.stream)
+			r := bytes.NewReader(arc)
+			if pr := f.Probe(r, int64(len(arc))); pr.Confidence != format.ConfidenceExact || pr.Variant != tc.wantVariant {
+				t.Fatalf("Probe = %+v, want Exact %s", pr, tc.wantVariant)
+			}
+			entries, err := f.List(r, int64(len(arc)), format.ExtractOptions{})
+			if err != nil || len(entries) != 2 {
+				t.Fatalf("List = (%d, %v), want 2 entries", len(entries), err)
+			}
+			sink := testutil.NewMemorySink()
+			if err := f.Extract(r, int64(len(arc)), sink, format.ExtractOptions{}); err != nil {
+				t.Fatalf("Extract failed: %v", err)
+			}
+			if !bytes.Equal(sink.Files["HELLO.TXT"], files[0].data) {
+				t.Fatalf("HELLO.TXT = %q, want %q", sink.Files["HELLO.TXT"], files[0].data)
+			}
+			if !bytes.Equal(sink.Files["SUB/DIR/NESTED.BIN"], files[1].data) {
+				t.Fatalf("SUB/DIR/NESTED.BIN = %q, want %q", sink.Files["SUB/DIR/NESTED.BIN"], files[1].data)
+			}
+			// Truncation safety check.
+			for n := 0; n < len(arc); n += 7 {
+				tr := bytes.NewReader(arc[:n])
+				_ = f.Probe(tr, int64(n))
+				_, _ = f.List(tr, int64(n), format.ExtractOptions{})
+				_ = f.Extract(tr, int64(n), testutil.NewMemorySink(), format.ExtractOptions{})
+			}
+		})
+	}
+
+	// Verify uha02Unfilter transforms E8/E9 targets on MZ executables >= 0x400 bytes
+	// and leaves non-MZ buffers untouched.
+	mz := make([]byte, 0x500)
+	mz[0], mz[1] = 'M', 'Z'
+	mz[0x100] = 0xE8
+	binary.LittleEndian.PutUint32(mz[0x101:0x105], 0x200) // abs target 0x200 -> rel 0x200 - 0x100 = 0x100
+	uha02Unfilter(mz)
+	if got := binary.LittleEndian.Uint32(mz[0x101:0x105]); got != 0x100 {
+		t.Fatalf("uha02Unfilter E8 target = 0x%X, want 0x100", got)
+	}
+	nonMZ := make([]byte, 0x500)
+	nonMZ[0x100] = 0xE8
+	binary.LittleEndian.PutUint32(nonMZ[0x101:0x105], 0x200)
+	uha02Unfilter(nonMZ)
+	if got := binary.LittleEndian.Uint32(nonMZ[0x101:0x105]); got != 0x200 {
+		t.Fatalf("uha02Unfilter modified non-MZ buffer: got 0x%X", got)
 	}
 }
