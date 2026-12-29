@@ -144,3 +144,35 @@ func TestPFTSubdirectoryRecords(t *testing.T) {
 		t.Fatalf("unexpected files: %v", sink.Files)
 	}
 }
+
+func TestPFTV3Header(t *testing.T) {
+	f := &Format{}
+	payload := []byte("Hello, World!\n")
+	var arc bytes.Buffer
+	arc.Write([]byte{0x00, 'P', 0x00, 0x1E, 0x4A, 0x95, 0x4A, 0x95, 0x01})
+	arc.WriteByte(pftTagFile)
+	arc.WriteByte(byte(len("DEXVERT.TXT")))
+	arc.WriteString("DEXVERT.TXT")
+	var meta [18]byte
+	binary.LittleEndian.PutUint32(meta[0:4], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(meta[8:12], crc32.ChecksumIEEE(payload))
+	meta[12] = pftMethodStore
+	meta[13] = pftTagData
+	binary.LittleEndian.PutUint32(meta[14:18], uint32(len(payload)))
+	arc.Write(meta[:])
+	arc.Write(payload)
+	arc.WriteByte(pftTagEndMember)
+	arc.WriteByte(pftTagEOF)
+
+	data := arc.Bytes()
+	if pr := f.Probe(bytes.NewReader(data), int64(len(data))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(v3) = %+v", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(v3) error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["DEXVERT.TXT"], payload) {
+		t.Fatalf("v3 payload = %q, want %q", sink.Files["DEXVERT.TXT"], payload)
+	}
+}

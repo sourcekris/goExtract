@@ -66,3 +66,54 @@ func TestProbeBoundedOnHugeFiles(t *testing.T) {
 		t.Fatal("expected true on huge valid UUE stream")
 	}
 }
+
+func TestShortModesLineChecksumsAndUnpaddedXXE(t *testing.T) {
+	uuSpec := &Spec{
+		ID:     "uue",
+		Method: "UUencode",
+		DecodeChar: func(b byte) (byte, bool) {
+			if b < 0x20 || b > 0x60 {
+				return 0, false
+			}
+			return (b - 0x20) & 0x3f, true
+		},
+		IsZeroLine:        func(l string) bool { return l == "" || l == "`" || l == "``" || l == " " || l == "  " },
+		RejectMetaFX:      true,
+		AllowLineChecksum: true,
+	}
+
+	// 1-digit mode ("begin 0 ...") + Dumas trailing per-line checksum char ('Z') + "``" zero line.
+	uueData := "begin 0 hello.txt\n%2&5L;&\\`Z\n``\nend\n"
+	members, err := uuSpec.ParseAll(strings.NewReader(uueData), int64(len(uueData)))
+	if err != nil || len(members) != 1 || members[0].Name != "hello.txt" || string(members[0].Data) != "Hello" {
+		t.Fatalf("UUE short-mode/checksum ParseAll = (%+v, %v)", members, err)
+	}
+
+	// 2-digit mode ("begin 05 ...")
+	uueData2 := "begin 05 sub.bin\n#04)#\n`\nend\n"
+	members2, err := uuSpec.ParseAll(strings.NewReader(uueData2), int64(len(uueData2)))
+	if err != nil || len(members2) != 1 || string(members2[0].Data) != "ABC" {
+		t.Fatalf("UUE 2-digit mode ParseAll = (%+v, %v)", members2, err)
+	}
+
+	// XXencode with omitted final unused padding char (2 bytes = 16 bits -> 3 chars instead of 4).
+	const xxAlpha = "+-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+	xxSpec := &Spec{
+		ID:     "xxe",
+		Method: "XXencode",
+		DecodeChar: func(b byte) (byte, bool) {
+			idx := strings.IndexByte(xxAlpha, b)
+			if idx < 0 {
+				return 0, false
+			}
+			return byte(idx), true
+		},
+		IsZeroLine: func(l string) bool { return l == "" || l == "+" },
+	}
+	// Encode "Hi" (0x48, 0x69): bits 010010 000110 1001(00) -> 18='G', 6='4', 36='Y' (omit 4th '+')
+	xxData := "begin 644 hi.txt\n0G4Y\n+\nend\n"
+	members3, err := xxSpec.ParseAll(strings.NewReader(xxData), int64(len(xxData)))
+	if err != nil || len(members3) != 1 || string(members3[0].Data) != "Hi" {
+		t.Fatalf("XXE unpadded final group ParseAll = (%+v, %v)", members3, err)
+	}
+}

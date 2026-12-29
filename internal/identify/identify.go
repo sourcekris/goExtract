@@ -35,7 +35,7 @@ type Match struct {
 
 func isRawStreamFormat(id string) bool {
 	switch id {
-	case "bzip2", "gzip", "compress", "xz", "lzip", "pack", "freeze":
+	case "bzip2", "gzip", "compress", "xz", "lzip", "pack", "freeze", "diet":
 		return true
 	}
 	return false

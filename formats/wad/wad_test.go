@@ -51,3 +51,34 @@ func TestWADExtractAndDedup(t *testing.T) {
 		t.Fatalf("extracted lumps mismatch: %+v", sink.Files)
 	}
 }
+
+func TestWAD3Extract(t *testing.T) {
+	l1 := []byte("GOLDSRC-TEX-DATA")
+	var out bytes.Buffer
+	out.WriteString("WAD3")
+	_ = binary.Write(&out, binary.LittleEndian, uint32(1))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(12+len(l1)))
+	out.Write(l1)
+
+	// 32-byte WAD3 directory record
+	_ = binary.Write(&out, binary.LittleEndian, uint32(12))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(l1)))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(l1)))
+	out.Write([]byte{0x43, 0x00, 0x00, 0x00}) // type=0x43, comp=0
+	var name [16]byte
+	copy(name[:], "+0pcv_unit")
+	out.Write(name[:])
+
+	raw := out.Bytes()
+	f := &Format{}
+	if pr := f.Probe(bytes.NewReader(raw), int64(len(raw))); pr.Confidence != format.ConfidenceExact || pr.Variant != "WAD3" {
+		t.Fatalf("Probe(WAD3) = %+v", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(WAD3) error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["+0pcv_unit"], l1) {
+		t.Fatalf("WAD3 lump mismatch: %+v", sink.Files)
+	}
+}

@@ -25,11 +25,12 @@ const (
 
 // Spec defines the alphabet and framing rules of a line-oriented text encoding.
 type Spec struct {
-	ID           string
-	Method       string
-	DecodeChar   func(byte) (byte, bool)
-	IsZeroLine   func(string) bool
-	RejectMetaFX bool
+	ID                string
+	Method            string
+	DecodeChar        func(byte) (byte, bool)
+	IsZeroLine        func(string) bool
+	RejectMetaFX      bool
+	AllowLineChecksum bool
 }
 
 // Member holds a decoded member from a UUencode or XXencode stream.
@@ -45,7 +46,7 @@ func ParseBeginHeader(line string) (string, bool) {
 	}
 	rest := strings.TrimPrefix(line, "begin ")
 	sp := strings.IndexByte(rest, ' ')
-	if sp < 3 || sp > 4 {
+	if sp < 1 || sp > 4 {
 		return "", false
 	}
 	mode := rest[:sp]
@@ -79,12 +80,27 @@ func (s *Spec) DecodeLine(line string) ([]byte, bool, error) {
 	}
 	groups := (n + 2) / 3
 	needChars := groups * 4
+	minChars := (n*8 + 5) / 6
 	payload := line[1:]
-	if len(payload) < needChars {
+	if len(payload) < minChars {
 		return nil, false, fmt.Errorf("%s: short encoded line (got %d chars, need %d)", s.ID, len(payload), needChars)
 	}
-	if len(strings.TrimRight(payload[needChars:], " \t")) > 0 {
-		return nil, false, fmt.Errorf("%s: unexpected trailing characters on line", s.ID)
+	if len(payload) < needChars {
+		// Some historical encoders omit the trailing unused padding character
+		// on the final partial 4-char group.
+		padChar := byte(' ')
+		if s.ID == "xxe" {
+			padChar = '+'
+		}
+		payload += strings.Repeat(string(padChar), needChars-len(payload))
+	} else {
+		trailing := strings.TrimRight(payload[needChars:], " \t")
+		if len(trailing) > 0 {
+			// Classic Dumas/BBS UUencode appends a single printable checksum character.
+			if !(s.AllowLineChecksum && len(trailing) == 1 && trailing[0] >= 0x20 && trailing[0] <= 0x7e) {
+				return nil, false, fmt.Errorf("%s: unexpected trailing characters on line", s.ID)
+			}
+		}
 	}
 
 	var out [45]byte

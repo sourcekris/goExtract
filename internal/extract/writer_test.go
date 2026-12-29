@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,6 +75,28 @@ func TestSanitizePath(t *testing.T) {
 		got, err := SanitizePath(dest, raw, false)
 		if !errors.Is(err, ErrPathTraversal) {
 			t.Errorf("SanitizePath(%q) = (%q, %v), want ErrPathTraversal", raw, got, err)
+		}
+	}
+
+	if runtime.GOOS == "windows" {
+		winCases := []struct {
+			raw     string
+			wantRel string
+		}{
+			{"Compact Pro 1.51/What's New?", filepath.Join("Compact Pro 1.51", "What's New_")},
+			{"GIFCnv 2.2.9->2.2.10.cpt", "GIFCnv 2.2.9-_2.2.10.cpt"},
+			{`a<b>c"d|e*f?g.txt`, "a_b_c_d_e_f_g.txt"},
+		}
+		for _, tc := range winCases {
+			got, err := SanitizePath(dest, tc.raw, false)
+			if err != nil {
+				t.Errorf("SanitizePath(%q) unexpected error: %v", tc.raw, err)
+				continue
+			}
+			want := filepath.Join(dest, tc.wantRel)
+			if got != want {
+				t.Errorf("SanitizePath(%q) = %q, want %q", tc.raw, got, want)
+			}
 		}
 	}
 }

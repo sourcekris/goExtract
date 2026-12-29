@@ -268,6 +268,10 @@ func runTestSembiance(corpusDir, sembianceDir, binPath string, workers, timeoutS
 		timeout = 15 * time.Second
 	}
 
+	tmpRoot := filepath.Join(corpusDir, "work", "tmp")
+	_ = os.MkdirAll(tmpRoot, 0o755)
+	defer os.RemoveAll(tmpRoot)
+
 	fmt.Printf("Testing %d mirrored Sembiance samples (%d workers, %s timeout, extract=%v)...\n",
 		len(items), workers, timeout, doExtract)
 	start := time.Now()
@@ -288,7 +292,7 @@ func runTestSembiance(corpusDir, sembianceDir, binPath string, workers, timeoutS
 		go func() {
 			defer wg.Done()
 			for it := range jobs {
-				res := evalOneSembiance(binPath, timeout, it.dir, it.relFile, it.absPath, it.size, it.expectedID, doExtract)
+				res := evalOneSembiance(binPath, tmpRoot, timeout, it.dir, it.relFile, it.absPath, it.size, it.expectedID, doExtract)
 				mu.Lock()
 				results = append(results, res)
 				mu.Unlock()
@@ -312,7 +316,7 @@ func runTestSembiance(corpusDir, sembianceDir, binPath string, workers, timeoutS
 	return writeSembianceReport(corpusDir, results, elapsed)
 }
 
-func evalOneSembiance(binPath string, timeout time.Duration, dir, relFile, absPath string, size int64, expectedID string, doExtract bool) (res SembianceTestResult) {
+func evalOneSembiance(binPath, tmpRoot string, timeout time.Duration, dir, relFile, absPath string, size int64, expectedID string, doExtract bool) (res SembianceTestResult) {
 	start := time.Now()
 	res = SembianceTestResult{
 		Dir:        dir,
@@ -378,7 +382,7 @@ func evalOneSembiance(binPath string, timeout time.Duration, dir, relFile, absPa
 	}
 
 	if doExtract && tCode == 0 {
-		tmpParent, _ := os.MkdirTemp("", "sembiance_ext_*")
+		tmpParent, _ := os.MkdirTemp(tmpRoot, "sembiance_ext_*")
 		if tmpParent != "" {
 			defer os.RemoveAll(tmpParent)
 			tmpOut := filepath.Join(tmpParent, "out")

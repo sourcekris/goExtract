@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -212,6 +213,19 @@ func SanitizeRelPath(rawName string, flatten bool) (string, error) {
 		}
 		if strings.ContainsRune(p, ':') {
 			return "", fmt.Errorf("%w: colon in path segment %q", ErrPathTraversal, SafeDisplayName(rawName))
+		}
+		// On Windows, replace filename characters forbidden by NTFS/FAT (< > " | ? *)
+		// so legitimate Classic Mac / Unix archive entries (e.g. "What's New?", "2.2->2.3")
+		// extract cleanly while preserving NTFS ADS colon rejection above.
+		if runtime.GOOS == "windows" {
+			p = strings.Map(func(r rune) rune {
+				switch r {
+				case '<', '>', '"', '|', '?', '*':
+					return '_'
+				default:
+					return r
+				}
+			}, p)
 		}
 		// Reject dot/space-only segments and strip trailing dots/spaces to prevent Windows Win32 aliasing.
 		p = strings.TrimRight(p, " .")

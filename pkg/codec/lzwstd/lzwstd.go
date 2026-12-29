@@ -197,6 +197,11 @@ func Decode(r io.Reader, w io.Writer, cfg Config) error {
 		bump := false
 		if cfg.EarlyChange {
 			bump = nextCode >= maxForWidth && currBits < cfg.MaxBits
+		} else if cfg.BlockMode && cfg.MaxBits == 9 && currBits == 9 && nextCode > maxForWidth {
+			// Historical BSD compress / ncompress quirk: when maxbits == 9, maxcode
+			// starts at (1<<9)-1 = 511 rather than 512, so hitting free_ent == 512
+			// triggers a one-time width bump to 10 bits (and 8-code alignment) until CLEAR.
+			bump = true
 		} else {
 			bump = nextCode > maxForWidth && currBits < cfg.MaxBits
 		}

@@ -16,6 +16,7 @@ import (
 const (
 	magic0    = 0x1f
 	magic1    = 0x1e
+	magic1Old = 0x1f
 	maxLevels = 24
 	eofSym    = -1
 )
@@ -44,6 +45,51 @@ type packHeader struct {
 	origSize uint32
 	dataOff  int64
 	nodes    []huffNode
+	isOld    bool
+	oldTree  []byte
+}
+
+func parseOldHeader(r io.ReaderAt, size int64) (*packHeader, error) {
+	if size < 8 {
+		return nil, fmt.Errorf("pack: old pack file too short")
+	}
+	var head [8]byte
+	if _, err := r.ReadAt(head[:], 0); err != nil {
+		return nil, err
+	}
+	// PDP-11 middle-endian 32-bit original size.
+	origSize := (uint32(binary.LittleEndian.Uint16(head[2:4])) << 16) | uint32(binary.LittleEndian.Uint16(head[4:6]))
+	dictSize := int(binary.LittleEndian.Uint16(head[6:8]))
+	if dictSize < 2 || dictSize > 2048 || dictSize%2 != 0 || int64(8+dictSize) > size {
+		return nil, fmt.Errorf("pack: invalid old dictionary size %d", dictSize)
+	}
+	tree := make([]byte, dictSize)
+	if _, err := r.ReadAt(tree, 8); err != nil {
+		return nil, err
+	}
+	// Validate the binary tree DAG: every internal node must jump strictly forward
+	// to an even offset inside tree.
+	hasLeaf := false
+	for idx := 0; idx < dictSize; idx += 2 {
+		if tree[idx] == 0 {
+			hasLeaf = true
+			continue
+		}
+		l := idx + int(tree[idx])
+		rt := idx + int(tree[idx+1])
+		if l <= idx || rt <= idx || l >= dictSize || rt >= dictSize || l%2 != 0 || rt%2 != 0 {
+			return nil, fmt.Errorf("pack: invalid old Huffman node at %d", idx)
+		}
+	}
+	if !hasLeaf {
+		return nil, fmt.Errorf("pack: old Huffman tree has no leaves")
+	}
+	return &packHeader{
+		origSize: origSize,
+		dataOff:  int64(8 + dictSize),
+		isOld:    true,
+		oldTree:  tree,
+	}, nil
 }
 
 func parseHeader(r io.ReaderAt, size int64) (*packHeader, error) {
@@ -53,6 +99,9 @@ func parseHeader(r io.ReaderAt, size int64) (*packHeader, error) {
 	var head [6]byte
 	if _, err := r.ReadAt(head[:], 0); err != nil {
 		return nil, err
+	}
+	if head[0] == magic0 && head[1] == magic1Old {
+		return parseOldHeader(r, size)
 	}
 	if head[0] != magic0 || head[1] != magic1 {
 		return nil, fmt.Errorf("pack: invalid magic")
@@ -250,6 +299,44 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 	compData, err := archiveutil.ReadSlice(r, size, hdr.dataOff, size-hdr.dataOff)
 	if err != nil {
 		return fmt.Errorf("pack: read compressed data: %w", err)
+	}
+
+	if hdr.isOld {
+		tree := hdr.oldTree
+		idx := 0
+		outPos := uint32(0)
+		for p := 0; p < len(compData) && outPos < hdr.origSize; p += 2 {
+			var word uint16
+			if p+1 < len(compData) {
+				word = binary.LittleEndian.Uint16(compData[p : p+2])
+			} else {
+				word = uint16(compData[p])
+			}
+			for bi := 0; bi < 16 && outPos < hdr.origSize; bi++ {
+				bit := int((word >> uint(15-bi)) & 1)
+				if idx+1 >= len(tree) {
+					return fmt.Errorf("pack: old tree index out of bounds")
+				}
+				idx += int(tree[idx+bit])
+				if idx+1 >= len(tree) {
+					return fmt.Errorf("pack: old tree target out of bounds")
+				}
+				if tree[idx] == 0 {
+					out[outPos] = tree[idx+1]
+					outPos++
+					idx = 0
+				}
+			}
+		}
+		if outPos != hdr.origSize {
+			return fmt.Errorf("pack: old pack truncated (%d of %d bytes)", outPos, hdr.origSize)
+		}
+		return sink.WriteEntry(format.Entry{
+			Name:           name,
+			Size:           int64(hdr.origSize),
+			CompressedSize: int64(len(compData)),
+			Method:         "Pack (old)",
+		}, bytes.NewReader(out))
 	}
 
 	nodes := hdr.nodes

@@ -118,12 +118,12 @@ goextract formats
 | `nsk` | NaShrinK (PKWARE DCL Implode) | `.nsk` | Content (`NSK`) |
 | `nufx` | Apple II NuFX / ShrinkIt (Store, Squeeze, ShrinkIt LZW/1 & LZW/2, 12/16-bit Compress, data/rsrc/disk threads) | `.shk`, `.sdk` | Content (`4E F5 46 E9 6C E5` + master & record CRC-16) |
 | `os2pack` | IBM OS/2 PACK Archive (`A5 96 FE FF`/`FF FF`/`00 14`/`14 0A`, 12-bit LRU LZW) | `.pak`, `.pk2`, `.os2` | Content (`A5 96` + variant signature & member chain) |
-| `pack` | Classic Unix `pack` (left-aligned canonical Huffman) | `.z` | Content (`1F 1E` + verified complete Huffman tree) |
+| `pack` | Classic Unix `pack` (canonical Huffman & old V7 PDP-11 Huffman) | `.z` | Content (`1F 1E`/`1F 1F` + verified Huffman tree) |
 | `packit` | Macintosh PackIt (Store `"PMag"` & Static Binary Huffman `"PMa4"`, data & resource forks) | `.pit` | Content (`PMag`/`PMa4` + verified Header CRC-16/XMODEM) |
 | `pak` | Quake / idTech PAK | `.pak` | Content (`PACK` + table validation) |
 | `paq` | oPAQue Archive (Dmitry Dvoinikov v1.0 Store & 12-bit leaf-pruning LZW) | `.paq` | Content (`A0 38 2D 27 26 8C B7 BE` + member chain) |
 | `pcshrink` | PC-Install PC-Shrink (v1 & v2 PKWARE DCL Implode) | `.shr` | Content (`0x74` header markers + DCL stream validation) |
-| `pft` | ImagiSOFT PACKER Archive (v2.0 Store & PKWARE DCL Implode, subdirectories) | `.pak`, `.pft` | Content (`00 50 00 14` + volume & record chain validation) |
+| `pft` | ImagiSOFT PACKER Archive (v2.0/v3.0 Store & PKWARE DCL Implode, subdirectories) | `.pak`, `.pft` | Content (`00 50 00 14`/`1E` + volume & record chain validation) |
 | `pma` | PMarc (`-pm0-`, `-pm1-`, `-pm2-`) | `.pma` | Content (LHA checksum + `-pm*-`) |
 | `put` | MicroFox PUT (`-lZ0-`, `-lZ1-`, `-lZ5-`) | `.put` | Content (LHA checksum + `-lZ*-`) |
 | `q` | Quantum Archive (LZ77 + 7-model Arithmetic) | `.q` | Content (`DS` + header validation) |
@@ -146,7 +146,7 @@ goextract formats
 | `uc` | UltraCompressor II (Ultra LZ77/Huffman, Delta, SuperMaster & Masters) | `.uc`, `.uc2` | Content (`UC2\x1a` + length checksum & CDir) |
 | `uha` | UHARC Archive (Uwe Herklotz v0.6b Store, RLE, LZ78, LZP, ALZ `-m1`–`-m3` + EXE/MM/Fax filters, solid) | `.uha` | Content (`UHA\x06` + header & metadata validation) |
 | `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
-| `wad` | Doom / idTech 1 WAD (`IWAD` & `PWAD`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD` + directory table validation) |
+| `wad` | Doom / Quake / Half-Life WAD (`IWAD`, `PWAD`, `WAD2`, `WAD3`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD`/`WAD2`/`WAD3` + directory table validation) |
 | `warc` | Web Archive (ISO 28500 `WARC/1.0` & `WARC/1.1` record extraction) | `.warc` | Content (`WARC/1.0`/`WARC/1.1` + `Content-Length` framing) |
 | `x` | X1 Archive (Stig Valentini v0.95a Store & XLZ 64 KiB LZ77+Huffman, normal & solid) | `.x` | Content (entry header checksum & structural chain) |
 | `xar` | XAR Archive (`.xar` / macOS `.pkg` XML TOC; Store, zlib/gzip, bzip2, LZMA/XZ, SHA/MD5) | `.xar`, `.pkg` | Content (`xar!` + zlib XML TOC validation) |
@@ -157,7 +157,7 @@ goextract formats
 | `yac` | YAC Archive (Aleksandras Surna v1.02 BST-Huffman + LZ77 + match-history ring, auto-solid) | `.yac`, `.yc` | Content (`YC` + `A.Shurna` watermark & block CRC-16) |
 | `zar` | Zip-Archiv (PKWARE DCL Implode) | `.zar` | Content (EOF `PT&` trailer + dir validation) |
 | `zet` | ZET Archive (v0.10 Store & 64 KiB LZ77+Huffman, normal & solid) | `.zet` | Content (`OZ` + chunk CRC-16 chain & `0xDE` EOF) |
-| `zip` | ZIP Archive (Go stdlib `archive/zip`: Store, Deflate, BZip2, ZIP64, zipapps & ZIP SFX) | `.zip`, `.jar`, `.apk`, `.epub`, `.cbz`, `.xpi`, `.whl` | Content (EOCD + central directory validation) |
+| `zip` | ZIP Archive (Go stdlib `archive/zip` + pure-Go Shrink, Implode, BZip2, LZMA; ZIP64, zipapps & ZIP SFX) | `.zip`, `.jar`, `.apk`, `.epub`, `.cbz`, `.xpi`, `.whl` | Content (EOCD + central directory validation) |
 | `zoo` | ZOO Archive (Store, LZD, LH5, Type 1 & 2) | `.zoo` | Content (`0xFDC4A7DC` @ offset 20) |
 | `zpk` | SpeedSOFT ZPack Lite Archive (v1.0 Okumura `-lh5-`, CRC-16/ARC) | `.zpk` | Content (`\x01ZPK` + member chain & EOF file-count trailer) |
 | `zpk2` | ZSoft `zpk2` Archive (PKWARE DCL Implode) | `.zpk`, `.zpk2` | Content (`zpk2` + directory/offset validation) |

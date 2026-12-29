@@ -33,17 +33,77 @@ func isSupportedMethod(m string) bool {
 	}
 }
 
-func parseMembers(r io.ReaderAt, size int64) ([]lzhuf.Member, error) {
-	members, err := lzhuf.ParseLHAMembers(r, size, isSupportedMethod)
+func parseMembersAt(r io.ReaderAt, size, off int64) ([]lzhuf.Member, error) {
+	sr := io.NewSectionReader(r, off, size-off)
+	members, err := lzhuf.ParseLHAMembers(sr, size-off, isSupportedMethod)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range members {
-		if !m.IsDir && !m.HasCRC {
-			return nil, fmt.Errorf("lhark: member %q missing CRC-16", m.Name)
+	for i := range members {
+		if !members[i].IsDir && !members[i].HasCRC {
+			return nil, fmt.Errorf("lhark: member %q missing CRC-16", members[i].Name)
 		}
+		members[i].DataOffset += off
 	}
 	return members, nil
+}
+
+func parseMembers(r io.ReaderAt, size int64) ([]lzhuf.Member, error) {
+	members, err := parseMembersAt(r, size, 0)
+	if err == nil {
+		return members, nil
+	}
+	// Some historical LHA installers/packages prepend a short non-executable header
+	// (e.g., 25-byte "2705684811\x00..." distribution tags) before the first LHA member.
+	// Bound the scan below 128 bytes so MacBinary wrappers (128-byte header) and
+	// MZ/ELF SFX stubs are still handled by their dedicated detectors.
+	const maxPreamble = 64
+	if size <= 26 {
+		return nil, err
+	}
+	scanLen := size
+	if scanLen > maxPreamble+7 {
+		scanLen = maxPreamble + 7
+	}
+	buf := make([]byte, int(scanLen))
+	if _, rerr := r.ReadAt(buf, 0); rerr != nil {
+		return nil, err
+	}
+	// Only scan a short non-container preamble (such as the 25-byte ASCII+NUL
+	// "2705684811\x00..." tag used by historical LHA distribution packages).
+	// Skip executable stubs and known archive headers (e.g. "PK" ZIPs that may
+	// store an uncompressed LHA member right after the local file header).
+	if len(buf) >= 2 && ((buf[0] == 'P' && buf[1] == 'K') ||
+		(buf[0] == 'M' && buf[1] == 'Z') ||
+		(buf[0] == 'Z' && buf[1] == 'M') ||
+		(buf[0] == 0x60 && buf[1] == 0x1a) ||
+		(buf[0] == 'H' && buf[1] == 'U')) {
+		return nil, err
+	}
+	if len(buf) >= 4 && ((buf[0] == 0x7f && buf[1] == 'E' && buf[2] == 'L' && buf[3] == 'F') ||
+		(buf[0] == 0x00 && buf[1] == 0x00 && buf[2] == 0x03 && buf[3] == 0xf3)) {
+		return nil, err
+	}
+	for off := 1; off <= maxPreamble && off+7 <= len(buf); off++ {
+		if buf[off+2] != '-' || buf[off+3] != 'l' || buf[off+4] != 'h' || buf[off+6] != '-' {
+			continue
+		}
+		// Require the preamble bytes before off to be ASCII text / NUL padding only.
+		validPreamble := true
+		for i := 0; i < off; i++ {
+			if buf[i] != 0 && (buf[i] < 0x20 || buf[i] > 0x7e) {
+				validPreamble = false
+				break
+			}
+		}
+		if !validPreamble {
+			continue
+		}
+		if m, perr := parseMembersAt(r, size, int64(off)); perr == nil && len(m) > 0 {
+			return m, nil
+		}
+	}
+	return nil, err
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

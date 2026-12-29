@@ -222,6 +222,7 @@ func parseArchive(r io.ReaderAt, size int64) (variant string, entries []lynxEntr
 
 		isLast := i == fileCount-1
 		var lastBytes int
+		lbOmitted := false
 		if typeChar[0] == 'R' {
 			// REL file: first line is record length, skip side sectors, next line is last block bytes.
 			recLine, err := sc.readLine()
@@ -242,13 +243,19 @@ func parseArchive(r io.ReaderAt, size int64) (variant string, entries []lynxEntr
 			if err != nil {
 				if isLast {
 					lastBytes = 255
+					lbOmitted = true
 				} else {
 					return "", nil, fmt.Errorf("lynx: missing REL byte count for %q", name)
 				}
 			} else {
 				lastBytes, err = parseUintField(lbLine)
 				if err != nil {
-					return "", nil, fmt.Errorf("lynx: invalid REL byte count for %q", name)
+					if isLast {
+						lastBytes = 255
+						lbOmitted = true
+					} else {
+						return "", nil, fmt.Errorf("lynx: invalid REL byte count for %q", name)
+					}
 				}
 			}
 		} else {
@@ -256,13 +263,21 @@ func parseArchive(r io.ReaderAt, size int64) (variant string, entries []lynxEntr
 			if err != nil {
 				if isLast {
 					lastBytes = 255
+					lbOmitted = true
 				} else {
 					return "", nil, fmt.Errorf("lynx: missing last-block byte count for %q", name)
 				}
 			} else {
 				lastBytes, err = parseUintField(lbLine)
 				if err != nil {
-					return "", nil, fmt.Errorf("lynx: invalid last-block byte count for %q", name)
+					if isLast {
+						// LYNX IX omits the final entry's last-block count when it fills the
+						// sector, leaving leftover disk buffer text in the directory block.
+						lastBytes = 255
+						lbOmitted = true
+					} else {
+						return "", nil, fmt.Errorf("lynx: invalid last-block byte count for %q", name)
+					}
 				}
 			}
 		}
@@ -278,6 +293,9 @@ func parseArchive(r io.ReaderAt, size int64) (variant string, entries []lynxEntr
 				return "", nil, fmt.Errorf("lynx: invalid last-block count %d for %q", lastBytes, name)
 			}
 			length = int64(blocks)*sectorSize - 255 + int64(lastBytes)
+			if lbOmitted && archivePos+length > size && size >= archivePos+int64(blocks-1)*sectorSize {
+				length = size - archivePos
+			}
 		}
 
 		if _, err := archiveutil.CheckOutputSize(length, 0); err != nil {

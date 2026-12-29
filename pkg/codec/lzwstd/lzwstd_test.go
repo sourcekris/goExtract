@@ -199,3 +199,39 @@ func TestDWCRawFallbackBlockAndReset(t *testing.T) {
 		t.Fatalf("DWC raw fallback mismatch: got %q, want %q", out.Bytes(), want)
 	}
 }
+
+func TestUnixCompressMaxBits9BumpQuirk(t *testing.T) {
+	// BSD compress -b 9 bumps code width 9->10 once nextCode hits 512, then resets
+	// back to 9 bits after CLEAR (256) with 8-code block alignment.
+	bw := &bitWriter{lsb: true}
+	var want []byte
+	// Emit 256 distinct 9-bit literals (256 codes = 32 exact 8-code groups; nextCode reaches 512).
+	for i := 0; i < 256; i++ {
+		b := byte(i)
+		bw.writeBits(uint32(b), 9)
+		want = append(want, b)
+	}
+	// Decoder has bumped currBits 9->10 at nextCode==512; emit 2 literals + CLEAR at 10 bits.
+	bw.writeBits('A', 10)
+	bw.writeBits('B', 10)
+	want = append(want, 'A', 'B')
+	bw.writeBits(256, 10) // CLEAR (3rd code in 8-code group -> 5*10 = 50 padding bits)
+	for i := 0; i < 5; i++ {
+		bw.writeBits(0, 10)
+	}
+	// After CLEAR, back to 9 bits.
+	for _, b := range []byte("OK!") {
+		bw.writeBits(uint32(b), 9)
+		want = append(want, b)
+	}
+
+	comp := bw.flush()
+	var out bytes.Buffer
+	cfg := UnixCompressConfig(9, -1)
+	if err := Decode(bytes.NewReader(comp), &out, cfg); err != nil {
+		t.Fatalf("UnixCompress maxBits=9 decode error: %v", err)
+	}
+	if !bytes.Equal(out.Bytes(), want) {
+		t.Fatalf("UnixCompress maxBits=9 mismatch: got len %d, want len %d", out.Len(), len(want))
+	}
+}

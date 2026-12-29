@@ -374,4 +374,27 @@ func TestLHALevel3QuirksAndRareMethods(t *testing.T) {
 			t.Fatalf("LICENSE.MIT len = %d, want 2853", len(sink.Files["LICENSE.MIT"]))
 		}
 	})
+
+	t.Run("ShiftJISFilenameAndShortPreamble", func(t *testing.T) {
+		// Shift-JIS filename containing a 0x5C ('\') trail byte (0x95 0x5C = '表') must not
+		// be split into a bogus subdirectory, and a 25-byte non-EXE distribution preamble
+		// (like "2705684811\x00...") must still probe and extract cleanly.
+		sjisName := string([]byte{0x95, 0x5C, '.', 'T', 'X', 'T'})
+		payload := []byte("shift-jis payload")
+		arc := buildLHALevel1("-lh0-", sjisName, payload, payload, 'M')
+		preamble := make([]byte, 25)
+		copy(preamble, "2705684811")
+		withPreamble := append(preamble, arc...)
+
+		if pr := f.Probe(bytes.NewReader(withPreamble), int64(len(withPreamble))); pr.Confidence != format.ConfidenceExact {
+			t.Fatalf("Probe(preamble+ShiftJIS) = %+v", pr)
+		}
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(bytes.NewReader(withPreamble), int64(len(withPreamble)), sink, format.ExtractOptions{}); err != nil {
+			t.Fatalf("Extract(preamble+ShiftJIS) error: %v", err)
+		}
+		if !bytes.Equal(sink.Files[sjisName], payload) {
+			t.Fatalf("expected key %x in %v", []byte(sjisName), sink.Files)
+		}
+	})
 }

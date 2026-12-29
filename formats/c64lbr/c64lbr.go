@@ -142,10 +142,22 @@ func parseArchive(r io.ReaderAt, size int64) ([]lbrMember, error) {
 	}
 
 	// Ensure no huge trailing mismatch that would suggest a false positive.
-	// Real C64 LBR archives either end right at pos+totalPayload or have at
-	// most 1 block (254..256 bytes) of disk padding.
-	if size-(int64(pos)+totalPayload) > 512 {
-		return nil, fmt.Errorf("c64lbr: unexpected trailing bytes (%d)", size-(int64(pos)+totalPayload))
+	// Real C64 LBR archives either end right at pos+totalPayload, have up to
+	// 512 bytes of disk padding, or up to 1024 bytes of 1K-XMODEM 0x1A/0x00 padding.
+	trailing := size - (int64(pos) + totalPayload)
+	if trailing > 512 {
+		if trailing > 1024 {
+			return nil, fmt.Errorf("c64lbr: unexpected trailing bytes (%d)", trailing)
+		}
+		pad := make([]byte, int(trailing))
+		if _, err := r.ReadAt(pad, int64(pos)+totalPayload); err != nil {
+			return nil, err
+		}
+		for _, b := range pad {
+			if b != 0x1a && b != 0x00 {
+				return nil, fmt.Errorf("c64lbr: unexpected trailing bytes (%d)", trailing)
+			}
+		}
 	}
 
 	members := make([]lbrMember, 0, len(raws))

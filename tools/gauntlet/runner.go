@@ -116,7 +116,9 @@ func testOneEntry(binPath, corpusRoot string, timeout time.Duration, e ManifestE
 				return res
 			}
 			// Verify extract prints "unsupported common system package format" and exits non-zero
-			tmpDir, _ := os.MkdirTemp("", "gauntlet_sys_*")
+			tmpBase := filepath.Join(corpusRoot, "work", "tmp")
+			_ = os.MkdirAll(tmpBase, 0o755)
+			tmpDir, _ := os.MkdirTemp(tmpBase, "gauntlet_sys_*")
 			defer os.RemoveAll(tmpDir)
 			eo, ee, ec, to, _ := runCmdTimeout(ctx, timeout, binPath, "extract", "-d", tmpDir, blobAbs)
 			if to {
@@ -149,7 +151,9 @@ func testOneEntry(binPath, corpusRoot string, timeout time.Duration, e ManifestE
 
 		case "corrupt":
 			// Must NOT panic, hang, OOM, or escape DestDir!
-			tmpParent, _ := os.MkdirTemp("", "gauntlet_adv_*")
+			tmpBase := filepath.Join(corpusRoot, "work", "tmp")
+			_ = os.MkdirAll(tmpBase, 0o755)
+			tmpParent, _ := os.MkdirTemp(tmpBase, "gauntlet_adv_*")
 			defer os.RemoveAll(tmpParent)
 			tmpOut := filepath.Join(tmpParent, "out")
 			_ = os.MkdirAll(tmpOut, 0o755)
@@ -238,7 +242,9 @@ func testOneEntry(binPath, corpusRoot string, timeout time.Duration, e ManifestE
 	}
 
 	// Step 4: extract + SHA-256 verification
-	tmpParent, err := os.MkdirTemp("", "gauntlet_ext_*")
+	tmpBase := filepath.Join(corpusRoot, "work", "tmp")
+	_ = os.MkdirAll(tmpBase, 0o755)
+	tmpParent, err := os.MkdirTemp(tmpBase, "gauntlet_ext_*")
 	if err != nil {
 		res.Status = "FAIL_EXTRACT"
 		res.Detail = err.Error()

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
@@ -29,13 +30,39 @@ type Member struct {
 	HeaderLevel uint8
 }
 
-func isPrintableASCII(b []byte) bool {
+func isValidFilenameBytes(b []byte) bool {
 	for _, c := range b {
-		if c < 0x20 || c > 0x7e {
+		if c < 0x20 || c == 0x7f {
 			return false
 		}
 	}
 	return true
+}
+
+// replacePathSeps converts DOS backslashes to forward slashes without splitting
+// Shift-JIS double-byte characters whose second byte is 0x5C ('\').
+func replacePathSeps(raw []byte) string {
+	if utf8.Valid(raw) {
+		return strings.ReplaceAll(string(raw), "\\", "/")
+	}
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); i++ {
+		b := raw[i]
+		if ((b >= 0x81 && b <= 0x9f) || (b >= 0xe0 && b <= 0xfc)) && i+1 < len(raw) {
+			b2 := raw[i+1]
+			if b2 >= 0x40 && b2 <= 0xfc && b2 != 0x7f {
+				out = append(out, b, b2)
+				i++
+				continue
+			}
+		}
+		if b == '\\' {
+			out = append(out, '/')
+		} else {
+			out = append(out, b)
+		}
+	}
+	return string(out)
 }
 
 func cleanExtPath(raw []byte) string {
@@ -192,7 +219,7 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 			if nul := bytes.IndexByte(fnBytes, 0); nul >= 0 {
 				fnBytes = fnBytes[:nul]
 			}
-			if !isPrintableASCII(fnBytes) {
+			if !isValidFilenameBytes(fnBytes) {
 				return nil, fmt.Errorf("lha: non-printable filename at offset %d", off)
 			}
 
@@ -221,7 +248,7 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 				osID = hdr[22+fnLen]
 			}
 
-			name := strings.ReplaceAll(string(fnBytes), "\\", "/")
+			name := replacePathSeps(fnBytes)
 			dataOff := off + 2 + hdrSize
 
 			if hlev == 1 {
@@ -422,7 +449,7 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 }
 
 func finalizeMemberName(name string) string {
-	name = strings.Trim(strings.ReplaceAll(name, "\\", "/"), "/")
+	name = strings.Trim(replacePathSeps([]byte(name)), "/")
 	// Clean trailing dot from DOS empty-extension names (e.g. "0." in SAR).
 	if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
 		name = strings.TrimSuffix(name, ".")

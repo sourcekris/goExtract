@@ -131,3 +131,33 @@ func TestPackRejectsGarbage(t *testing.T) {
 		t.Fatalf("expected Probe reject for bad tree, got res=%+v", res)
 	}
 }
+
+func TestPackOldV7RoundTrip(t *testing.T) {
+	// Minimal 2-symbol old Unix V7 pack (0x1F 0x1F):
+	// Node 0 (root): bit 0 -> +2 (leaf 'A'), bit 1 -> +4 (leaf 'B')
+	// Tree bytes: [2, 4, 0, 'A', 0, 'B'] (dictSize = 6)
+	// Payload: "ABBAABBA" (8 bytes -> bits 0,1,1,0,0,1,1,0 = 0x6600 in 16-bit LE word: 00 66)
+	var arc bytes.Buffer
+	arc.Write([]byte{magic0, magic1Old})
+	// PDP-11 middle-endian origSize = 8 (hi16=0, lo16=8)
+	arc.Write([]byte{0x00, 0x00, 0x08, 0x00})
+	// dictSize = 6 (LE16)
+	arc.Write([]byte{0x06, 0x00})
+	// Binary tree
+	arc.Write([]byte{2, 4, 0, 'A', 0, 'B'})
+	// 16-bit LE word whose MSB-first bits are 01100110_00000000 (0x6600 -> LE: 0x00, 0x66)
+	arc.Write([]byte{0x00, 0x66})
+
+	raw := arc.Bytes()
+	f := New()
+	if res := f.Probe(bytes.NewReader(raw), int64(len(raw))); res.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(old pack) = %+v", res)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{OriginalName: "old.txt.z"}); err != nil {
+		t.Fatalf("Extract(old pack) error: %v", err)
+	}
+	if string(sink.Files["old.txt"]) != "ABBAABBA" {
+		t.Fatalf("old pack output = %q, want ABBAABBA", sink.Files["old.txt"])
+	}
+}

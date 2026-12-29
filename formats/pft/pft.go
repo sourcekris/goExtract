@@ -29,7 +29,10 @@ const (
 	pftMethodDCL   = 0x01
 )
 
-var pftMagic = [4]byte{0x00, 'P', 0x00, 0x14}
+var (
+	pftMagicV2 = [4]byte{0x00, 'P', 0x00, 0x14}
+	pftMagicV3 = [4]byte{0x00, 'P', 0x00, 0x1E}
+)
 
 func init() {
 	format.Register(&Format{})
@@ -64,7 +67,7 @@ func parsePFT(r io.ReaderAt, size int64) ([]pftMember, error) {
 	if _, err := r.ReadAt(hdr[:], 0); err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(hdr[:4], pftMagic[:]) {
+	if !bytes.Equal(hdr[:4], pftMagicV2[:]) && !bytes.Equal(hdr[:4], pftMagicV3[:]) {
 		return nil, errors.New("pft: invalid magic")
 	}
 	// Bytes 4..5 and 6..7 store a duplicated 16-bit archive ID; byte 8 is volume number (>= 1).

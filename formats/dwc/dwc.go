@@ -72,16 +72,41 @@ func parseArchive(r io.ReaderAt, size int64) (*dwcArchive, error) {
 	if size < trailerMinSize {
 		return nil, fmt.Errorf("dwc: archive too small (%d bytes)", size)
 	}
+	// DWC SFX executables often have zero-padding (sector/paragraph alignment)
+	// appended after the "DWC" trailer signature. Strip trailing NUL bytes up
+	// to 4096 bytes if the exact EOF doesn't end in "DWC".
+	effSize := size
 	var trailer [trailerMinSize]byte
-	if _, err := r.ReadAt(trailer[:], size-trailerMinSize); err != nil {
+	if _, err := r.ReadAt(trailer[:], effSize-trailerMinSize); err != nil {
 		return nil, fmt.Errorf("dwc: read trailer: %w", err)
 	}
 	if !bytes.Equal(trailer[24:27], []byte("DWC")) {
-		return nil, fmt.Errorf("dwc: missing DWC trailer signature")
+		scanLen := int64(4096)
+		if scanLen > size {
+			scanLen = size
+		}
+		tail := make([]byte, int(scanLen))
+		if _, err := r.ReadAt(tail, size-scanLen); err != nil {
+			return nil, fmt.Errorf("dwc: read tail: %w", err)
+		}
+		trimmed := len(tail)
+		for trimmed > 0 && tail[trimmed-1] == 0 {
+			trimmed--
+		}
+		effSize = size - int64(len(tail)-trimmed)
+		if effSize < trailerMinSize {
+			return nil, fmt.Errorf("dwc: missing DWC trailer signature")
+		}
+		if _, err := r.ReadAt(trailer[:], effSize-trailerMinSize); err != nil {
+			return nil, fmt.Errorf("dwc: read trailer: %w", err)
+		}
+		if !bytes.Equal(trailer[24:27], []byte("DWC")) {
+			return nil, fmt.Errorf("dwc: missing DWC trailer signature")
+		}
 	}
 
 	trailerLen := int64(binary.LittleEndian.Uint16(trailer[0:2]))
-	if trailerLen < trailerMinSize || trailerLen > size {
+	if trailerLen < trailerMinSize || trailerLen > effSize {
 		return nil, fmt.Errorf("dwc: invalid trailer length %d", trailerLen)
 	}
 	fhSize := int64(trailer[2])
@@ -90,7 +115,7 @@ func parseArchive(r io.ReaderAt, size int64) (*dwcArchive, error) {
 	}
 	nMembers := int64(binary.LittleEndian.Uint16(trailer[20:22]))
 
-	dirPos := (size - trailerLen) - fhSize*nMembers
+	dirPos := (effSize - trailerLen) - fhSize*nMembers
 	if dirPos < 0 {
 		return nil, fmt.Errorf("dwc: member directory precedes start of file")
 	}

@@ -13,21 +13,22 @@ import (
 )
 
 const (
-	wadHeaderSize = 12
-	wadLumpSize   = 16
-	maxWadLumps   = 100000
+	wadHeaderSize  = 12
+	wad1LumpSize   = 16
+	wad23LumpSize  = 32
+	maxWadLumps    = 100000
 )
 
 func init() {
 	format.Register(&Format{})
 }
 
-// Format implements native extraction for Doom / idTech 1 WAD (.wad) archives
-// (IWAD and PWAD).
+// Format implements native extraction for Doom / idTech 1 WAD (IWAD/PWAD),
+// Quake WAD2, and Half-Life / GoldSrc WAD3 (.wad) archives.
 type Format struct{}
 
 func (f *Format) ID() string           { return "wad" }
-func (f *Format) Name() string         { return "Doom WAD" }
+func (f *Format) Name() string         { return "Doom / Quake / Half-Life WAD" }
 func (f *Format) Extensions() []string { return []string{"wad"} }
 func (f *Format) Headerless() bool     { return false }
 
@@ -46,7 +47,13 @@ func parseWAD(r io.ReaderAt, size int64) (variant string, lumps []wadLump, err e
 		return "", nil, err
 	}
 	sig := string(hdr[0:4])
-	if sig != "IWAD" && sig != "PWAD" {
+	var lumpRecSize int64
+	switch sig {
+	case "IWAD", "PWAD":
+		lumpRecSize = wad1LumpSize
+	case "WAD2", "WAD3":
+		lumpRecSize = wad23LumpSize
+	default:
 		return "", nil, errors.New("wad: invalid magic")
 	}
 	numLumps := int64(binary.LittleEndian.Uint32(hdr[4:8]))
@@ -54,7 +61,7 @@ func parseWAD(r io.ReaderAt, size int64) (variant string, lumps []wadLump, err e
 	if numLumps < 1 || numLumps > maxWadLumps {
 		return "", nil, fmt.Errorf("wad: invalid lump count %d", numLumps)
 	}
-	dirLen := numLumps * wadLumpSize
+	dirLen := numLumps * lumpRecSize
 	if dirOff < wadHeaderSize || dirOff > size || dirLen > size-dirOff {
 		return "", nil, fmt.Errorf("wad: directory [%d..%d) out of bounds", dirOff, dirOff+dirLen)
 	}
@@ -66,10 +73,19 @@ func parseWAD(r io.ReaderAt, size int64) (variant string, lumps []wadLump, err e
 	seen := make(map[string]int, int(numLumps))
 	lumps = make([]wadLump, 0, int(numLumps))
 	for i := int64(0); i < numLumps; i++ {
-		rec := dirBuf[i*wadLumpSize : (i+1)*wadLumpSize]
+		rec := dirBuf[i*lumpRecSize : (i+1)*lumpRecSize]
 		lOff := int64(binary.LittleEndian.Uint32(rec[0:4]))
 		lSize := int64(binary.LittleEndian.Uint32(rec[4:8]))
-		rawName := rec[8:16]
+		var rawName []byte
+		if lumpRecSize == wad1LumpSize {
+			rawName = rec[8:16]
+		} else {
+			// WAD2/WAD3: offset(4), diskSize(4), origSize(4), type(1), comp(1), pad(2), name(16)
+			if rec[13] != 0 {
+				return "", nil, fmt.Errorf("wad: unsupported %s compression %d", sig, rec[13])
+			}
+			rawName = rec[16:32]
+		}
 		if nul := bytes.IndexByte(rawName, 0); nul >= 0 {
 			rawName = rawName[:nul]
 		}

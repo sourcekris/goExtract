@@ -121,3 +121,33 @@ func TestLynxSanitizesPathSeparatorsInPETSCII(t *testing.T) {
 		t.Fatalf("expected sanitized entry %q, got keys %v", wantName, sink.Files)
 	}
 }
+
+func TestLynxIXOmittedFinalLastBytes(t *testing.T) {
+	// Simulate a LYNX IX archive where the final entry omits its last-block byte
+	// count and leftover disk text sits in the directory block, while the file
+	// ends cleanly before the full final 254-byte sector.
+	basicStub := []byte{
+		0x01, 0x08, 0x5b, 0x08, 0x0a, 0x00, 0x99, '"', 'L', 'Y', 'N', 'X', '"',
+		0x00, 0x00, 0x00, 0x0d,
+	}
+	var dir bytes.Buffer
+	dir.Write(basicStub)
+	dir.WriteString(" 1   LYNX IX  BY WILL CORLEY\r 1 \rREAD.ME\r 2 \rS\rleftover disk text\r")
+	for dir.Len() < sectorSize {
+		dir.WriteByte(0x00)
+	}
+	payload := bytes.Repeat([]byte("LYNX-IX!"), 40) // 320 bytes: > 1 sector (254), < 2 sectors (508)
+	raw := append(dir.Bytes(), payload...)
+
+	f := &Format{}
+	if pr := f.Probe(bytes.NewReader(raw), int64(len(raw))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(LYNX IX) = %+v", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Extract(LYNX IX) error: %v", err)
+	}
+	if !bytes.Equal(sink.Files["READ.ME"], payload) {
+		t.Fatalf("LYNX IX payload len=%d, want %d", len(sink.Files["READ.ME"]), len(payload))
+	}
+}

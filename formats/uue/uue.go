@@ -8,11 +8,12 @@ import (
 )
 
 var uuSpec = lineenc.Spec{
-	ID:           "uue",
-	Method:       "UUencode",
-	DecodeChar:   uuVal,
-	IsZeroLine:   func(line string) bool { return line == "" || line == "`" || line == " " },
-	RejectMetaFX: true,
+	ID:                "uue",
+	Method:            "UUencode",
+	DecodeChar:        uuVal,
+	IsZeroLine:        func(line string) bool { return line == "" || line == "`" || line == "``" || line == " " || line == "  " },
+	RejectMetaFX:      true,
+	AllowLineChecksum: true,
 }
 
 func uuVal(b byte) (byte, bool) {

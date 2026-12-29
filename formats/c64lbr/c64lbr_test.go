@@ -66,4 +66,18 @@ func TestC64LBRRoundTrip(t *testing.T) {
 	if len(sink.files["HELLO.PRG"]) != 14 {
 		t.Errorf("HELLO.PRG len = %d, want 14", len(sink.files["HELLO.PRG"]))
 	}
+
+	// Verify 1K-XMODEM 0x1A/0x00 trailing padding (e.g. 757 bytes) is accepted.
+	padded := append([]byte(nil), raw...)
+	padded = append(padded, bytes.Repeat([]byte{0x1a}, 756)...)
+	padded = append(padded, 0x00)
+	if pr := f.Probe(bytes.NewReader(padded), int64(len(padded))); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("Probe(padded) = %+v, want Exact", pr)
+	}
+	// Non-padding trailing garbage (> 512 bytes) must still be rejected.
+	junk := append([]byte(nil), raw...)
+	junk = append(junk, bytes.Repeat([]byte{'X'}, 700)...)
+	if pr := f.Probe(bytes.NewReader(junk), int64(len(junk))); pr.Confidence != format.ConfidenceNone {
+		t.Fatalf("Probe(junk) = %+v, want None", pr)
+	}
 }
