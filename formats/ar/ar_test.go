@@ -59,3 +59,62 @@ func TestARSysVGNUBSDAndDEB(t *testing.T) {
 		t.Fatalf("bsd = %q", string(sink.Files["bsd_long_name.dat"]))
 	}
 }
+
+func TestAROldBinaryV7AndAtari(t *testing.T) {
+	f := &arfmt.Format{}
+
+	// 1. Old V7 little-endian binary ar (magic 0x65FF, 26-byte member headers).
+	var v7 bytes.Buffer
+	v7.Write([]byte{0x65, 0xff})
+	writeV7 := func(name string, payload []byte) {
+		var hdr [26]byte
+		copy(hdr[0:14], name)
+		hdr[14], hdr[15], hdr[16], hdr[17] = 0x10, 0x20, 0x30, 0x40
+		hdr[22] = byte(len(payload))
+		hdr[23] = byte(len(payload) >> 8)
+		hdr[24] = byte(len(payload) >> 16)
+		hdr[25] = byte(len(payload) >> 24)
+		v7.Write(hdr[:])
+		v7.Write(payload)
+		if len(payload)%2 == 1 {
+			v7.WriteByte(0)
+		}
+	}
+	writeV7("hello.o", []byte("V7-obj!"))
+	writeV7("two.o", []byte("1234"))
+
+	r := bytes.NewReader(v7.Bytes())
+	if pr := f.Probe(r, int64(v7.Len())); pr.Confidence < format.ConfidenceHeuristic {
+		t.Fatalf("V7 Probe = %+v, want >= Heuristic", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(v7.Len()), sink, format.ExtractOptions{}); err != nil {
+		t.Fatalf("V7 Extract failed: %v", err)
+	}
+	if string(sink.Files["hello.o"]) != "V7-obj!" || string(sink.Files["two.o"]) != "1234" {
+		t.Fatalf("V7 files mismatch: %+v", sink.Files)
+	}
+
+	// 2. Old Atari/Sozobon big-endian binary ar (magic 0xFF65, 28-byte headers).
+	var atari bytes.Buffer
+	atari.Write([]byte{0xff, 0x65})
+	var hdr [28]byte
+	copy(hdr[0:14], "soz.o")
+	hdr[22], hdr[23], hdr[24], hdr[25] = 0, 0, 0, 5
+	atari.Write(hdr[:])
+	atari.Write([]byte("ATARI"))
+	atari.WriteByte(0)
+	atari.Write([]byte{0, 0})
+
+	ra := bytes.NewReader(atari.Bytes())
+	if pr := f.Probe(ra, int64(atari.Len())); pr.Confidence < format.ConfidenceHeuristic {
+		t.Fatalf("Atari Probe = %+v, want >= Heuristic", pr)
+	}
+	sink2 := testutil.NewMemorySink()
+	if err := f.Extract(ra, int64(atari.Len()), sink2, format.ExtractOptions{}); err != nil {
+		t.Fatalf("Atari Extract failed: %v", err)
+	}
+	if string(sink2.Files["soz.o"]) != "ATARI" {
+		t.Fatalf("Atari payload = %q", string(sink2.Files["soz.o"]))
+	}
+}

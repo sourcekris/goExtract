@@ -6,73 +6,92 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/sourcekris/goExtract/pkg/format"
 	"github.com/sourcekris/idarc/lib/idarc"
 )
 
-type systemSig struct {
-	id      string
-	name    string
-	offset  int64
-	pattern []byte
+type systemFormatMeta struct {
+	id   string
+	name string
 }
 
-// commonSystemSigs detects standard formats covered by system packages/tools
-// (explicit non-goals for native re-implementation in goExtract), independently
-// of file extension.
-var commonSystemSigs = []systemSig{
-	{id: "7z", name: "7-Zip", offset: 0, pattern: []byte{'7', 'z', 0xbc, 0xaf, 0x27, 0x1c}},
-	{id: "rar", name: "RAR", offset: 0, pattern: []byte{'R', 'a', 'r', '!', 0x1a, 0x07}},
-	{id: "rar", name: "RAR (old)", offset: 0, pattern: []byte{'R', 'E', '~', '^'}},
-	{id: "zstd", name: "Zstandard", offset: 0, pattern: []byte{0x28, 0xb5, 0x2f, 0xfd}},
-	{id: "lz4", name: "LZ4", offset: 0, pattern: []byte{0x04, 0x22, 0x4d, 0x18}},
-	{id: "lzop", name: "LZOP", offset: 0, pattern: []byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}},
-	{id: "cab", name: "Microsoft CAB", offset: 0, pattern: []byte("MSCF\x00\x00\x00\x00")},
-	{id: "rpm", name: "RPM", offset: 0, pattern: []byte{0xed, 0xab, 0xee, 0xdb}},
-	{id: "lrzip", name: "LRZIP", offset: 0, pattern: []byte("LRZI")},
-	{id: "rzip", name: "RZIP", offset: 0, pattern: []byte("RZIP")},
-	{id: "zpaq", name: "ZPAQ", offset: 0, pattern: []byte("7kSt")},
-	{id: "arj", name: "ARJ", offset: 0, pattern: []byte{0x60, 0xea}},
+// idarcSystemMeta maps idarc ArchiveTypes belonging to the common system-package
+// non-goal set to goExtract's canonical short IDs and display names.
+var idarcSystemMeta = map[idarc.ArchiveType]systemFormatMeta{
+	idarc.SevenZip:          {id: "7z", name: "7-Zip"},
+	idarc.RAR:               {id: "rar", name: "RAR"},
+	idarc.Zstd:              {id: "zstd", name: "Zstandard"},
+	idarc.LZ4:               {id: "lz4", name: "LZ4"},
+	idarc.MozLZ4:            {id: "mozlz4", name: "Mozilla LZ4"},
+	idarc.Snappy:            {id: "snappy", name: "Snappy Framed"},
+	idarc.LZO:               {id: "lzop", name: "LZOP"},
+	idarc.CAB:               {id: "cab", name: "Microsoft CAB"},
+	idarc.InstallShieldCAB:  {id: "iscab", name: "InstallShield CAB"},
+	idarc.CHM:               {id: "chm", name: "Microsoft HTML Help (CHM)"},
+	idarc.MSI:               {id: "msi", name: "Microsoft Windows Installer (MSI)"},
+	idarc.InnoSetup:         {id: "innosetup", name: "Inno Setup Installer"},
+	idarc.NullSoftInstaller: {id: "nsis", name: "Nullsoft NSIS Installer"},
+	idarc.RPM:               {id: "rpm", name: "RPM"},
+	idarc.LRZIP:             {id: "lrzip", name: "LRZIP"},
+	idarc.RZIP:              {id: "rzip", name: "RZIP"},
+	idarc.ZPAQ:              {id: "zpaq", name: "ZPAQ"},
+	idarc.PAR2:              {id: "par2", name: "PAR2 Recovery Volume"},
+	idarc.ARJ:               {id: "arj", name: "ARJ"},
+	idarc.BZip:              {id: "bzip", name: "BZip"},
+	idarc.WIM:               {id: "wim", name: "Windows Imaging Format (WIM)"},
+	idarc.SquashFS:          {id: "squashfs", name: "SquashFS"},
+	idarc.CramFS:            {id: "cramfs", name: "Linux CramFS"},
+	idarc.ROMFS:             {id: "romfs", name: "Linux ROMFS"},
+	idarc.JFFS2:             {id: "jffs2", name: "Linux JFFS2 Filesystem"},
+	idarc.ExtFS:             {id: "extfs", name: "Linux ext2/ext3/ext4 Filesystem"},
+	idarc.UFS:               {id: "ufs", name: "Unix UFS Filesystem"},
+	idarc.ISO9660:           {id: "iso", name: "ISO 9660 Disc Image"},
+	idarc.UDF:               {id: "udf", name: "UDF Disc Image"},
+	idarc.DMG:               {id: "dmg", name: "Apple Disk Image (DMG)"},
+	idarc.VHD:               {id: "vhd", name: "Virtual Hard Disk (VHD)"},
+	idarc.VHDX:              {id: "vhdx", name: "Microsoft VHDX Virtual Disk"},
+	idarc.VMDK:              {id: "vmdk", name: "VMware Virtual Disk (VMDK)"},
+	idarc.QCOW:              {id: "qcow", name: "QEMU QCOW Disk Image"},
+	idarc.VDI:               {id: "vdi", name: "VirtualBox Disk Image (VDI)"},
+	idarc.NRG:               {id: "nrg", name: "Nero CD/DVD Image (NRG)"},
+	idarc.MDF:               {id: "mdf", name: "Alcohol 120% Disc Image (MDF)"},
+	idarc.Shar:              {id: "shar", name: "Unix Shell Archive (shar)"},
 }
 
-// idarcSystemTypes classifies idarc archive types that belong to the common
-// system-package non-goal set.
-var idarcSystemTypes = map[idarc.ArchiveType]bool{
-	idarc.BZip:              true,
-	idarc.ArchiveType(180):  true, // 7z (_7z is unexported in idarc)
-	idarc.RAR:               true,
-	idarc.CAB:               true,
-	idarc.LZO:               true,
-	idarc.RPM:               true,
-	idarc.ARJ:               true,
-	idarc.NullSoftInstaller: true,
+func systemMetaFor(t idarc.ArchiveType) (id, name string) {
+	if meta, ok := idarcSystemMeta[t]; ok {
+		return meta.id, meta.name
+	}
+	name = idarc.PackerNames[t]
+	if name == "" {
+		name = "unknown"
+	}
+	return strings.ToLower(strings.ReplaceAll(name, " ", "_")), name
 }
 
-func detectCommonSystem(r io.ReaderAt, size int64) (id, name string, ok bool) {
-	headLen := int64(512)
-	if size < headLen {
-		headLen = size
+func detectSystemFormat(r io.ReaderAt, size int64) (id, name, source string, ok bool) {
+	typ, src, matched := idarc.DetectSystem(r, size)
+	if !matched {
+		return "", "", "", false
 	}
-	if headLen <= 0 {
-		return "", "", false
-	}
-	buf := make([]byte, headLen)
-	n, err := r.ReadAt(buf, 0)
-	if err != nil && err != io.EOF && n == 0 {
-		return "", "", false
-	}
-	buf = buf[:n]
+	id, name = systemMetaFor(typ)
+	return id, name, src, true
+}
 
-	for _, sig := range commonSystemSigs {
-		end := sig.offset + int64(len(sig.pattern))
-		if end <= int64(len(buf)) && bytes.Equal(buf[sig.offset:end], sig.pattern) {
-			// Guard BZip2 level byte '1'-'9'.
-			if sig.id == "bzip2" && (len(buf) < 4 || buf[3] < '1' || buf[3] > '9') {
-				continue
-			}
-			return sig.id, sig.name, true
-		}
+func detectSystemSFXFormat(r io.ReaderAt, size int64, exactOffsets []int64) (Match, bool) {
+	typ, src, off, matched := idarc.DetectSystemSFX(r, size, exactOffsets)
+	if !matched {
+		return Match{}, false
 	}
-	return "", "", false
+	id, name := systemMetaFor(typ)
+	return Match{
+		Kind:       KindSystemPackage,
+		ID:         id,
+		Name:       name,
+		Confidence: format.ConfidenceExact,
+		Source:     src,
+		DataOffset: off,
+	}, true
 }
 
 // detectViaIDArc runs github.com/sourcekris/idarc against the stream as a broad
@@ -94,10 +113,11 @@ func detectViaIDArc(r io.ReaderAt, size int64, filePath string, offset int64) (i
 	buf = buf[:n]
 
 	det := &idarc.Detector{
-		Path:   filePath,
+		Path:   filepath.Base(filePath),
 		IDStr:  buf,
-		Size:   size,
+		Size:   int64(len(buf)),
 		Offset: offset,
+		Reader: bytes.NewReader(buf),
 	}
 
 	res := det.Detect()
@@ -151,5 +171,6 @@ func looksLikeValidARC(buf []byte) bool {
 }
 
 func isIDArcSystemType(t idarc.ArchiveType) bool {
-	return idarcSystemTypes[t]
+	_, ok := idarcSystemMeta[t]
+	return ok
 }

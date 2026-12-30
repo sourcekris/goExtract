@@ -1737,15 +1737,15 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"acb", "ace", "ain", "alz", "amg", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "bar", "bga", "big", "binary2", "binhex", "blink", "bsa", "bzip2", "c64arc", "c64lbr", "car", "caz",
-		"cmz", "compress", "cpio", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "isz", "jar",
+		"abe", "acb", "ace", "ain", "aldus", "alz", "amg", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "arx", "asd", "bar", "bga", "big", "binary2", "binhex", "binscii", "blink", "bsa", "btoa", "bzip2", "c64arc", "c64lbr", "car", "caz",
+		"cfl3", "cmz", "compress", "cpio", "cpt", "cpz", "crlzh", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
+		"esp", "far", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "isz", "jar",
 		"jrc", "kgb", "lbr", "lhark", "lim", "lynx", "lza", "lzip", "lzs", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw", "nar",
-		"nsk", "nufx", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qfc", "qip", "rarc", "rax",
-		"rkv", "sar", "siva", "sky", "spark", "squeeze", "sqx", "sqz", "stuffit", "tar", "tpac", "tsc", "uc",
-		"uha", "uue", "wad", "warc", "x", "xar", "xie", "xp3", "xxe", "xz", "yac", "zar", "zet",
+		"nsk", "nufx", "oberon", "os2pack", "pack", "packit", "pak", "paq", "pcshrink", "pft", "pma", "put", "q", "qfc", "qip", "rarc", "rax",
+		"rkv", "sar", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stuffit", "swag", "tar", "tnef", "tpac", "tsc", "ttcomp", "uc",
+		"uha", "uue", "wad", "warc", "x", "xar", "xie", "xp3", "xx34", "xxe", "xz", "yac", "yenc", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()

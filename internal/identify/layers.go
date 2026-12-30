@@ -3,6 +3,7 @@ package identify
 import (
 	"bytes"
 	"compress/bzip2"
+	"compress/flate"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -68,7 +69,7 @@ func detectInnerLayer(r io.ReaderAt, size int64, outer Match, depth int) *Match 
 			return peekMacBinaryDataFork(sr, subSize, depth)
 		case "applesingle":
 			return peekAppleSingleDataFork(sr, subSize, depth)
-		case "binhex", "uue", "xxe", "pack", "freeze", "squeeze", "crunch", "crlzh", "mscompress", "diet", "lzz":
+		case "binhex", "binscii", "btoa", "yenc", "xx34", "uue", "xxe", "pack", "freeze", "squeeze", "crunch", "crlzh", "mscompress", "diet", "lzz", "squash", "ttcomp":
 			if outer.Format != nil && subSize <= layerMaxNativeExtract {
 				return peekNativeSingleWrapper(outer.Format, sr, subSize, depth)
 			}
@@ -108,6 +109,13 @@ func peekUnixCompress(r io.ReaderAt, size int64, depth int) *Match {
 	var hdr [3]byte
 	if _, err := r.ReadAt(hdr[:], 0); err != nil {
 		return nil
+	}
+	if hdr[0] == 0x1f && hdr[1] == 0xa1 {
+		// Quasijarus strong compress: raw DEFLATE stream after 2-byte magic.
+		return peekStreamWrapper(func() (io.Reader, io.Closer, error) {
+			fr := flate.NewReader(io.NewSectionReader(r, 2, size-2))
+			return fr, fr, nil
+		}, depth)
 	}
 	if hdr[0] != 0x1f || hdr[1] != 0x9d {
 		return nil
@@ -298,21 +306,8 @@ func identifyInner(r io.ReaderAt, size int64, truncated bool, depth int) *Match 
 		return &best
 	}
 
-	// 2. Common offset-0 / offset-257 system-package signatures (tar ustar, zip, gzip, bzip2, xz, 7z, rar, etc.).
-	if id, name, ok := detectCommonSystem(r, size); ok {
-		m := Match{
-			Kind:       KindSystemPackage,
-			ID:         id,
-			Name:       name,
-			Confidence: format.ConfidenceExact,
-			Source:     "system-magic",
-		}
-		m.Inner = detectInnerLayer(r, size, m, depth)
-		return &m
-	}
-
-	// 3. Structural / deep-offset / EOF system signatures (V7 tar, ISO, UDF, SquashFS, WIM, XAR, and EOF-only if complete).
-	if id, name, src, ok := detectStructuralSystem(r, size); ok {
+	// 2. Common & structural system-package signatures via upstream idarc.
+	if id, name, src, ok := detectSystemFormat(r, size); ok {
 		if truncated && src == "system-eof" {
 			return nil
 		}
@@ -323,6 +318,7 @@ func identifyInner(r io.ReaderAt, size int64, truncated bool, depth int) *Match 
 			Confidence: format.ConfidenceExact,
 			Source:     src,
 		}
+		m.Inner = detectInnerLayer(r, size, m, depth)
 		return &m
 	}
 

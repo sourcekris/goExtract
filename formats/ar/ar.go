@@ -2,6 +2,7 @@ package ar
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"strconv"
@@ -45,6 +46,12 @@ func parseArchive(r io.ReaderAt, size int64) ([]arMember, string, error) {
 	var magic [8]byte
 	if _, err := r.ReadAt(magic[:], 0); err != nil {
 		return nil, "", err
+	}
+	if magic[0] == 0xff && magic[1] == 0x65 {
+		return parseOldAR(r, size, true)
+	}
+	if magic[0] == 0x65 && magic[1] == 0xff {
+		return parseOldAR(r, size, false)
 	}
 	if string(magic[:]) != arMagic {
 		return nil, "", fmt.Errorf("ar: invalid magic %q", string(magic[:]))
@@ -162,6 +169,119 @@ func parseArchive(r io.ReaderAt, size int64) ([]arMember, string, error) {
 	}
 
 	return members, variant, nil
+}
+
+// parseOldAR parses classic pre-ASCII Unix V7 / Atari ST / Sozobon binary ar
+// archives starting with 0xFF65 (BE, 28-byte header with 2B filler) or 0x65FF
+// (LE, 26-byte header).
+func parseOldAR(r io.ReaderAt, size int64, bigEndian bool) ([]arMember, string, error) {
+	hdrSizes := []int64{28, 26}
+	if !bigEndian {
+		hdrSizes = []int64{26, 28}
+	}
+	for _, hdrSize := range hdrSizes {
+		members, ok := tryParseOldAR(r, size, bigEndian, hdrSize)
+		if ok && len(members) > 0 {
+			variant := "AR (Old Binary BE)"
+			if !bigEndian {
+				variant = "AR (Old Binary LE)"
+			}
+			return members, variant, nil
+		}
+	}
+	return nil, "", fmt.Errorf("ar: invalid old binary archive")
+}
+
+func tryParseOldAR(r io.ReaderAt, size int64, bigEndian bool, hdrSize int64) ([]arMember, bool) {
+	var members []arMember
+	off := int64(2)
+	var hdr [28]byte
+
+	for off < size {
+		if len(members) >= arMaxMembers {
+			return nil, false
+		}
+		rem := size - off
+		// Atari/Sozobon archives often end with a 2- or 4-byte zero sentinel.
+		if rem <= 4 {
+			var tail [4]byte
+			if _, err := r.ReadAt(tail[:rem], off); err != nil {
+				return nil, false
+			}
+			allZero := true
+			for _, b := range tail[:rem] {
+				if b != 0 {
+					allZero = false
+					break
+				}
+			}
+			if allZero && len(members) > 0 {
+				return members, true
+			}
+			return nil, false
+		}
+		if rem < hdrSize {
+			return nil, false
+		}
+		if _, err := r.ReadAt(hdr[:hdrSize], off); err != nil {
+			return nil, false
+		}
+		// Extract NUL-terminated 14-byte name.
+		rawName := hdr[0:14]
+		if nul := bytes.IndexByte(rawName, 0); nul >= 0 {
+			rawName = rawName[:nul]
+		}
+		if len(rawName) == 0 {
+			// All-zero end marker before trailing padding.
+			if len(members) > 0 {
+				allZero := true
+				for _, b := range hdr[:hdrSize] {
+					if b != 0 {
+						allZero = false
+						break
+					}
+				}
+				if allZero {
+					return members, true
+				}
+			}
+			return nil, false
+		}
+		for _, b := range rawName {
+			if b < 0x20 || b > 0x7e {
+				return nil, false
+			}
+		}
+
+		var ts uint32
+		var mSize int64
+		if bigEndian {
+			ts = binary.BigEndian.Uint32(hdr[14:18])
+			mSize = int64(binary.BigEndian.Uint32(hdr[22:26]))
+		} else {
+			ts = binary.LittleEndian.Uint32(hdr[14:18])
+			mSize = int64(binary.LittleEndian.Uint32(hdr[22:26]))
+		}
+		dataOff := off + hdrSize
+		if mSize < 0 || dataOff+mSize > size {
+			return nil, false
+		}
+		var modTime time.Time
+		if ts > 0 && ts < 0x7fffffff {
+			modTime = time.Unix(int64(ts), 0).UTC()
+		}
+		members = append(members, arMember{
+			name:    string(rawName),
+			size:    mSize,
+			modTime: modTime,
+			dataOff: dataOff,
+		})
+		off = dataOff + mSize
+		if off%2 == 1 && off < size {
+			off++
+		}
+	}
+	return members, len(members) > 0
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

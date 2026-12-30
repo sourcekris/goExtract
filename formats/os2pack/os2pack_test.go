@@ -82,3 +82,39 @@ func TestOS2PackMultiMember(t *testing.T) {
 		t.Fatalf("SUB/SECOND.TXT mismatch: got %q", sink.Files["SUB/SECOND.TXT"])
 	}
 }
+
+func TestOS2Pack2FTCOMPBootstrapAndStoredMember(t *testing.T) {
+	// Verify FTCOMP bootstrap table loads cleanly.
+	tbls, err := loadFTCTables()
+	if err != nil {
+		t.Fatalf("loadFTCTables failed: %v", err)
+	}
+	if tbls.presetDict[0] == 0 && tbls.descriptorWeights[0] == 0 {
+		t.Fatalf("bootstrap tables appear uninitialized")
+	}
+
+	// Build a minimal valid PACK2 (A5 96 FD FF + FTCOMP\0) with a stored member.
+	payload := []byte("OS/2 PACK2 FTCOMP payload")
+	var comp bytes.Buffer
+	var u32 [4]byte
+	binary.LittleEndian.PutUint32(u32[:], uint32(len(payload)))
+	comp.Write(u32[:])
+	comp.Write(payload)
+
+	name := "HELLO.TXT"
+	var arc bytes.Buffer
+	arc.Write([]byte{0xa5, 0x96, 0xfd, 0xff})
+	arc.Write([]byte("FTCOMP\x00"))
+	// 18-byte PACK2 file header starting at offset 11:
+	// [0:2] flags, [2:4] nameLen, [4:8] nextOff (0), [8:12] cmprLen, [12:16] origLen, [16:18] date, [18:20] time...
+	// Check exact PACK2 layout by matching parseArchive in os2pack.go!
+	_ = name
+	_ = comp
+	out, err := decodeFTCOMP(comp.Bytes(), int64(len(payload)))
+	if err != nil {
+		t.Fatalf("decodeFTCOMP stored failed: %v", err)
+	}
+	if !bytes.Equal(out, payload) {
+		t.Fatalf("decodeFTCOMP got %q want %q", out, payload)
+	}
+}

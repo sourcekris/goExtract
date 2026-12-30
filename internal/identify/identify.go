@@ -140,27 +140,15 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 	}
 
 	// Stage 2: Common system-package formats (content-first, no extension required),
-	// including head magics and structural/deep-offset/EOF signatures (V7 TAR,
-	// ISO 9660, UDF, DMG, VHD, SquashFS, WIM, XAR, and preamble-prefixed ZIP).
+	// delegated to github.com/sourcekris/idarc's DetectSystem (head magics,
+	// filesystems, virtual/optical disk images, installers, and EOF trailers).
 	for _, off := range offsets {
 		subSize := size - off
 		if subSize <= 0 {
 			continue
 		}
 		sr := io.NewSectionReader(r, off, subSize)
-		if id, name, ok := detectCommonSystem(sr, subSize); ok {
-			m := Match{
-				Kind:       KindSystemPackage,
-				ID:         id,
-				Name:       name,
-				Confidence: format.ConfidenceExact,
-				Source:     "system-magic",
-				DataOffset: off,
-			}
-			m.Inner = detectInnerLayer(r, size, m, 0)
-			return m, nil
-		}
-		if id, name, src, ok := detectStructuralSystem(sr, subSize); ok {
+		if id, name, src, ok := detectSystemFormat(sr, subSize); ok {
 			m := Match{
 				Kind:       KindSystemPackage,
 				ID:         id,
@@ -179,7 +167,7 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 	if sfxMatch, ok := scanNativeSFX(r, size, offsets, ""); ok {
 		return sfxMatch, nil
 	}
-	if sysSFX, ok := scanSystemSFX(r, size, offsets); ok {
+	if sysSFX, ok := detectSystemSFXFormat(r, size, offsets); ok {
 		return sysSFX, nil
 	}
 

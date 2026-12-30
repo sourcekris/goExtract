@@ -180,3 +180,32 @@ func TestKWAJMethods(t *testing.T) {
 		t.Fatalf("KWAJ MSZIP mismatch: got %q", sink.Files["MSZ.DAT"])
 	}
 }
+
+func TestMRNZ(t *testing.T) {
+	f := New()
+	want := []byte("PC-DOS MRNZ payload test!")
+	var buf bytes.Buffer
+	buf.Write([]byte{'M', 'R', 'N', 'Z', 0x88, 0xf0, 0x27, 0x33})
+	var u32 [4]byte
+	binary.LittleEndian.PutUint32(u32[:], 10) // XOR first 10 bytes with 0xAE
+	buf.Write(u32[:])
+	for i, b := range want {
+		if i < 10 {
+			buf.WriteByte(b ^ 0xae)
+		} else {
+			buf.WriteByte(b)
+		}
+	}
+
+	r := bytes.NewReader(buf.Bytes())
+	if pr := f.Probe(r, int64(buf.Len())); pr.Confidence != format.ConfidenceExact {
+		t.Fatalf("MRNZ Probe = %+v, want Exact", pr)
+	}
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(r, int64(buf.Len()), sink, format.ExtractOptions{OriginalName: "TEST.BI_"}); err != nil {
+		t.Fatalf("MRNZ Extract failed: %v", err)
+	}
+	if !bytes.Equal(sink.Files["TEST.BI"], want) {
+		t.Fatalf("MRNZ got %q want %q", sink.Files["TEST.BI"], want)
+	}
+}

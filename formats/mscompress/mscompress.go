@@ -22,12 +22,14 @@ var (
 	magicSZDD = []byte{0x53, 0x5a, 0x44, 0x44, 0x88, 0xf0, 0x27, 0x33}
 	magicKWAJ = []byte{0x4b, 0x57, 0x41, 0x4a, 0x88, 0xf0, 0x27, 0xd1}
 	magicSZ   = []byte{0x53, 0x5a, 0x20, 0x88, 0xf0, 0x27, 0x33}
+	magicMRNZ = []byte{0x4d, 0x52, 0x4e, 0x5a, 0x88, 0xf0, 0x27, 0x33}
 )
 
 const (
 	variantSZDD = 1
 	variantKWAJ = 2
 	variantSZ   = 3
+	variantMRNZ = 4
 
 	cmprNone   = 0
 	cmprXOR    = 1
@@ -35,6 +37,7 @@ const (
 	cmprLZHuff = 3
 	cmprMSZIP  = 4
 	cmprLZSS16 = 65536
+	cmprMRNZ   = 65537
 )
 
 func init() {
@@ -62,6 +65,7 @@ type header struct {
 	dataOff      int64
 	dataLen      int64
 	embeddedName string
+	mrnzObfCount int64
 }
 
 func variantName(v int) string {
@@ -72,6 +76,8 @@ func variantName(v int) string {
 		return "SZ"
 	case variantKWAJ:
 		return "KWAJ"
+	case variantMRNZ:
+		return "MRNZ"
 	default:
 		return ""
 	}
@@ -91,6 +97,8 @@ func methodName(m int) string {
 		return "KWAJ-LZHuff"
 	case cmprMSZIP:
 		return "KWAJ-MSZIP"
+	case cmprMRNZ:
+		return "MRNZ-XOR"
 	default:
 		return fmt.Sprintf("Unknown(%d)", m)
 	}
@@ -146,6 +154,22 @@ func parseHeader(r io.ReaderAt, size int64) (*header, error) {
 			origLenKnown: true,
 			dataOff:      12,
 			dataLen:      size - 12,
+		}, nil
+	}
+
+	if bytes.Equal(head[:8], magicMRNZ) {
+		ocount := int64(binary.LittleEndian.Uint32(head[8:12]))
+		if ocount > 0xff {
+			return nil, fmt.Errorf("mscompress: invalid MRNZ obfuscation count %d", ocount)
+		}
+		return &header{
+			variant:      variantMRNZ,
+			method:       cmprMRNZ,
+			origLen:      size - 12,
+			origLenKnown: true,
+			dataOff:      12,
+			dataLen:      size - 12,
+			mrnzObfCount: ocount,
 		}, nil
 	}
 
@@ -294,6 +318,16 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		out, err = decodeKWAJLZHuff(comp, hdr.origLen, hdr.origLenKnown)
 	case cmprMSZIP:
 		out, err = decodeMSZIP(comp, hdr.origLen, hdr.origLenKnown)
+	case cmprMRNZ:
+		out = make([]byte, len(comp))
+		copy(out, comp)
+		limit := int(hdr.mrnzObfCount)
+		if limit > len(out) {
+			limit = len(out)
+		}
+		for i := 0; i < limit; i++ {
+			out[i] ^= 0xae
+		}
 	default:
 		return fmt.Errorf("mscompress: unsupported compression method %d", hdr.method)
 	}

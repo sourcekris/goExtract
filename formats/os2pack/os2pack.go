@@ -45,7 +45,7 @@ type member struct {
 }
 
 func isValidSig(sig uint32) bool {
-	return sig == 0xa596feff || sig == 0xa596ffff || sig == 0xa5960014 || sig == 0xa596140a
+	return sig == 0xa596feff || sig == 0xa596ffff || sig == 0xa5960014 || sig == 0xa596140a || sig == 0xa596fdff
 }
 
 func parseArchive(r io.ReaderAt, size int64) (uint16, []member, error) {
@@ -129,25 +129,46 @@ func parseArchive(r io.ReaderAt, size int64) (uint16, []member, error) {
 			}
 			cur += int64(nul + 1)
 
-		case 0xfffe:
+		case 0xfffe, 0xfffd:
 			cur += 3
 			if cur+14 > size {
 				return 0, nil, fmt.Errorf("os2pack: truncated extended header")
 			}
-			var ext [14]byte
+			var ext [12]byte
 			if _, err := r.ReadAt(ext[:], cur); err != nil {
 				return 0, nil, err
 			}
 			eaPos = int64(binary.LittleEndian.Uint32(ext[0:4]))
 			origLen = int64(binary.LittleEndian.Uint32(ext[4:8]))
 			nextPos = int64(binary.LittleEndian.Uint32(ext[8:12]))
-			fnLen := int64(binary.LittleEndian.Uint16(ext[12:14]))
-			cur += 14
-			if origLen != 1 {
+			cur += 12
+			if fmtCode == 0xfffd {
+				if cur+15 > size {
+					return 0, nil, fmt.Errorf("os2pack: truncated FTCOMP header")
+				}
+				var ft [15]byte
+				if _, err := r.ReadAt(ft[:], cur); err != nil {
+					return 0, nil, err
+				}
+				if !bytes.Equal(ft[:6], []byte("FTCOMP")) {
+					return 0, nil, fmt.Errorf("os2pack: missing FTCOMP signature")
+				}
+				cur += 15 // "FTCOMP\0"(7) + unk2(2) + unk3(2) + eaOrigLen(4)
+				origLenKnown = true
+			} else if origLen != 1 {
 				origLenKnown = true
 			} else {
 				origLen = 0
 			}
+			if cur+2 > size {
+				return 0, nil, fmt.Errorf("os2pack: truncated filename length")
+			}
+			var fnLenBuf [2]byte
+			if _, err := r.ReadAt(fnLenBuf[:], cur); err != nil {
+				return 0, nil, err
+			}
+			fnLen := int64(binary.LittleEndian.Uint16(fnLenBuf[:]))
+			cur += 2
 			if fnLen <= 0 || fnLen > 512 || cur+fnLen > size {
 				return 0, nil, fmt.Errorf("os2pack: invalid filename length %d", fnLen)
 			}
@@ -215,9 +236,13 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]format.Entry, error) {
-	_, members, err := parseArchive(r, size)
+	fmtCode, members, err := parseArchive(r, size)
 	if err != nil {
 		return nil, err
+	}
+	meth := "IBM-LZW"
+	if fmtCode == 0xfffd {
+		meth = "FTCOMP"
 	}
 	out := make([]format.Entry, len(members))
 	for i, m := range members {
@@ -230,16 +255,20 @@ func (f *Format) List(r io.ReaderAt, size int64, _ format.ExtractOptions) ([]for
 			Size:           sz,
 			CompressedSize: m.cmprLen,
 			ModTime:        m.modTime,
-			Method:         "IBM-LZW",
+			Method:         meth,
 		}
 	}
 	return out, nil
 }
 
 func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ format.ExtractOptions) error {
-	_, members, err := parseArchive(r, size)
+	fmtCode, members, err := parseArchive(r, size)
 	if err != nil {
 		return err
+	}
+	meth := "IBM-LZW"
+	if fmtCode == 0xfffd {
+		meth = "FTCOMP"
 	}
 	for _, m := range members {
 		if m.origLenKnown {
@@ -251,7 +280,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		if err != nil {
 			return fmt.Errorf("os2pack: %s: %w", m.name, err)
 		}
-		out, err := decodeIBMLZW(comp, m.origLen, m.origLenKnown)
+		var out []byte
+		if fmtCode == 0xfffd {
+			out, err = decodeFTCOMP(comp, m.origLen)
+		} else {
+			out, err = decodeIBMLZW(comp, m.origLen, m.origLenKnown)
+		}
 		if err != nil {
 			return fmt.Errorf("os2pack: %s: %w", m.name, err)
 		}
@@ -260,7 +294,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			Size:           int64(len(out)),
 			CompressedSize: m.cmprLen,
 			ModTime:        m.modTime,
-			Method:         "IBM-LZW",
+			Method:         meth,
 		}, bytes.NewReader(out)); err != nil {
 			return err
 		}
