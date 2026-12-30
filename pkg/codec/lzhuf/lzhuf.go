@@ -76,6 +76,68 @@ func DecodeLZS(r io.Reader, w io.Writer, origLen int64) error {
 	return nil
 }
 
+// DecodeAFX decompresses Atari ST AFX -afx- (Okumura 4 KiB LZSS with spaces
+// in [0..4077] and zeroes in [4078..4095], starting at position 4078).
+// If r implements io.ByteReader it is read directly without over-buffering so
+// callers can inspect the exact number of compressed bytes consumed.
+func DecodeAFX(r io.Reader, w io.Writer, origLen int64) error {
+	const winSize = 4096
+	rb := ringbuf.New(winSize, ' ', w, origLen)
+	for i := winSize - 18; i < winSize; i++ {
+		rb.Buf[i] = 0
+	}
+	rb.Pos = winSize - 18
+
+	br, ok := r.(io.ByteReader)
+	if !ok {
+		br = bufio.NewReader(r)
+	}
+	for !rb.Done() {
+		flags, err := br.ReadByte()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return err
+		}
+		for bit := 0; bit < 8 && !rb.Done(); bit++ {
+			if (flags>>uint(bit))&1 != 0 {
+				b, err := br.ReadByte()
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						return nil
+					}
+					return err
+				}
+				if err := rb.WriteByte(b); err != nil {
+					return err
+				}
+			} else {
+				lo, err := br.ReadByte()
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						return nil
+					}
+					return err
+				}
+				hi, err := br.ReadByte()
+				if err != nil {
+					if errors.Is(err, io.EOF) {
+						return nil
+					}
+					return err
+				}
+				pos := int(lo) | (int(hi&0xf0) << 4)
+				length := int(hi&0x0f) + 3
+				if err := rb.CopyFromAbs(pos, length); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // DecodeLZ5 decompresses LArc -lz5- (4 KiB Okumura LZSS with LArc window preload).
 func DecodeLZ5(r io.Reader, w io.Writer, origLen int64) error {
 	const winSize = 4096

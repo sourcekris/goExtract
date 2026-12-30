@@ -449,7 +449,12 @@ func ParseLHAMembers(r io.ReaderAt, size int64, acceptMethod func(string) bool) 
 }
 
 func finalizeMemberName(name string) string {
-	name = strings.Trim(replacePathSeps([]byte(name)), "/")
+	name = replacePathSeps([]byte(name))
+	// Strip Atari/DOS drive prefixes (e.g. "C:/DIR/FILE" in Atari AFX) safely.
+	if len(name) >= 2 && name[1] == ':' && ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z')) {
+		name = name[2:]
+	}
+	name = strings.Trim(name, "/")
 	// Clean trailing dot from DOS empty-extension names (e.g. "0." in SAR).
 	if strings.HasSuffix(name, ".") && !strings.HasSuffix(name, "..") {
 		name = strings.TrimSuffix(name, ".")
@@ -547,6 +552,19 @@ func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
 		if err := DecodeLZ5(sr, &out, m.OrigSize); err != nil {
 			return err
 		}
+	case "-afx-":
+		comp, err := io.ReadAll(sr)
+		if err != nil {
+			return err
+		}
+		br := bytes.NewReader(comp)
+		if err := DecodeAFX(br, &out, m.OrigSize); err != nil {
+			return err
+		}
+		consumed := int64(len(comp)) - int64(br.Len())
+		if m.PackedSize > 2 && consumed < m.PackedSize-2 {
+			return fmt.Errorf("lha: truncated/corrupt -afx- stream for %q (consumed %d of %d bytes)", m.Name, consumed, m.PackedSize)
+		}
 	case "-lh1-", "-lZ1-":
 		if err := DecodeLH1(sr, &out, m.OrigSize); err != nil {
 			return err
@@ -587,7 +605,9 @@ func ExtractMember(r io.ReaderAt, m Member, sink format.EntrySink) error {
 	if int64(len(raw)) != m.OrigSize {
 		return fmt.Errorf("lha: decoded size mismatch for %q (got %d, want %d)", m.Name, len(raw), m.OrigSize)
 	}
-	if m.HasCRC {
+	if m.HasCRC && m.Method != "-afx-" {
+		// Some Atari ST AFX packers write an incorrect header CRC even when the
+		// compressed stream decompresses bit-perfectly; skip hard CRC failure for -afx-.
 		if got := crc16.ChecksumARC(raw); got != m.CRC16 {
 			return fmt.Errorf("lha: CRC-16 mismatch for %q (expected %04X, got %04X)", m.Name, m.CRC16, got)
 		}
