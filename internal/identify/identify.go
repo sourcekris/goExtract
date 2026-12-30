@@ -171,22 +171,21 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 		return sysSFX, nil
 	}
 
-	// Stage 3: Broad fallback via sourcekris/idarc (190+ signatures).
-	for _, off := range offsets {
-		if t, name, ok := detectViaIDArc(r, size, filePath, off); ok {
-			kind := KindUnsupportedLegacy
-			if isIDArcSystemType(t) {
-				kind = KindSystemPackage
-			}
-			return Match{
-				Kind:       kind,
-				ID:         strings.ToLower(strings.ReplaceAll(name, " ", "_")),
-				Name:       name,
-				Confidence: format.ConfidenceHeuristic,
-				Source:     "idarc",
-				DataOffset: off,
-			}, nil
+	// Stage 3: Broad fallback via sourcekris/idarc (190+ signatures, full-stream
+	// structural checks, PE/NE/MZ overlay detection, and Tier 3 EXE packers/SFX).
+	if t, name, off, ok := detectViaIDArc(r, size, filePath); ok {
+		kind := KindUnsupportedLegacy
+		if isIDArcSystemType(t) {
+			kind = KindSystemPackage
 		}
+		return Match{
+			Kind:       kind,
+			ID:         strings.ToLower(strings.ReplaceAll(name, " ", "_")),
+			Name:       name,
+			Confidence: format.ConfidenceHeuristic,
+			Source:     "idarc",
+			DataOffset: off,
+		}, nil
 	}
 
 	// Stage 4: Extension fallback ONLY for headerless native formats (e.g. mw, lzw).

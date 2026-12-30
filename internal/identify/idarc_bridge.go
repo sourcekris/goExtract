@@ -1,7 +1,6 @@
 package identify
 
 import (
-	"bytes"
 	"io"
 	"path/filepath"
 	"strings"
@@ -62,10 +61,7 @@ func systemMetaFor(t idarc.ArchiveType) (id, name string) {
 	if meta, ok := idarcSystemMeta[t]; ok {
 		return meta.id, meta.name
 	}
-	name = idarc.PackerNames[t]
-	if name == "" {
-		name = "unknown"
-	}
+	name = t.String()
 	return strings.ToLower(strings.ReplaceAll(name, " ", "_")), name
 }
 
@@ -94,80 +90,29 @@ func detectSystemSFXFormat(r io.ReaderAt, size int64, exactOffsets []int64) (Mat
 	}, true
 }
 
-// detectViaIDArc runs github.com/sourcekris/idarc against the stream as a broad
-// fallback for 190+ legacy and standard archive formats.
-func detectViaIDArc(r io.ReaderAt, size int64, filePath string, offset int64) (idarc.ArchiveType, string, bool) {
-	if size-offset <= 0 {
-		return idarc.Invalid, "", false
+// detectViaIDArc runs github.com/sourcekris/idarc against the full stream as a
+// broad fallback for 190+ legacy archive formats, EXE packers, and SFX stubs.
+func detectViaIDArc(r io.ReaderAt, size int64, filePath string) (idarc.ArchiveType, string, int64, bool) {
+	if size <= 0 {
+		return idarc.Invalid, "", 0, false
 	}
 
-	bufLen := int64(255)
-	if size-offset < bufLen {
-		bufLen = size - offset
-	}
-	buf := make([]byte, bufLen)
-	n, err := r.ReadAt(buf, offset)
-	if err != nil && err != io.EOF && n == 0 {
-		return idarc.Invalid, "", false
-	}
-	buf = buf[:n]
-
-	det := &idarc.Detector{
-		Path:   filepath.Base(filePath),
-		IDStr:  buf,
-		Size:   int64(len(buf)),
-		Offset: offset,
-		Reader: bytes.NewReader(buf),
-	}
-
+	det := idarc.NewDetectorFromReader(r, size, filepath.Base(filePath))
 	res := det.Detect()
 	if res.Type == idarc.Invalid || res.Type == idarc.FileNotFound {
-		return idarc.Invalid, "", false
+		return idarc.Invalid, "", 0, false
 	}
 
-	// Guard against overly loose 1-2 byte heuristics in idarc that can false-positive
-	// on arbitrary binary data or headerless compressed streams.
-	if res.Type == idarc.ACB && !strings.EqualFold(filepath.Ext(filePath), ".acb") {
-		return idarc.Invalid, "", false
-	}
-	if (res.Type == idarc.ARC || res.Type == idarc.PAK) && !looksLikeValidARC(buf) {
-		return idarc.Invalid, "", false
-	}
 	// Ignore non-archive image/media types that idarc historically reported.
 	if res.Type == idarc.GIF || res.Type == idarc.JFIF || res.Type == idarc.HSI {
-		return idarc.Invalid, "", false
+		return idarc.Invalid, "", 0, false
 	}
 
-	name := idarc.PackerNames[res.Type]
-	if name == "" {
-		name = "unknown"
+	off := det.Offset
+	if off < 0 || off >= size {
+		off = 0
 	}
-	return res.Type, name, true
-}
-
-func looksLikeValidARC(buf []byte) bool {
-	if len(buf) < 29 || buf[0] != 0x1a {
-		return false
-	}
-	method := buf[1]
-	if method < 1 || method > 11 {
-		return false
-	}
-	// Bytes 2..14 contain a null-terminated DOS 8.3 filename; at least first byte printable ASCII.
-	if buf[2] < 0x21 || buf[2] > 0x7e {
-		return false
-	}
-	hasNull := false
-	for i := 2; i < 15; i++ {
-		if buf[i] == 0 {
-			hasNull = true
-			break
-		}
-		if buf[i] < 0x20 || buf[i] > 0x7e {
-			return false
-		}
-	}
-	return hasNull
+	return res.Type, res.Type.String(), off, true
 }
 
 func isIDArcSystemType(t idarc.ArchiveType) bool {

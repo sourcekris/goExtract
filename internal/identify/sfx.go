@@ -2,11 +2,11 @@ package identify
 
 import (
 	"bytes"
-	"encoding/binary"
 	"io"
 
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
 	"github.com/sourcekris/goExtract/pkg/format"
+	"github.com/sourcekris/idarc/lib/idarc"
 )
 
 const (
@@ -18,139 +18,13 @@ const (
 
 // CandidateOffsets returns exact zero-cost byte offsets where an archive payload
 // may begin: offset 0 is always first, followed by any exact PE, NE (Win16), or
-// DOS MZ executable overlay offset.
+// DOS MZ executable overlay offset computed by upstream idarc.
 func CandidateOffsets(r io.ReaderAt, size int64) []int64 {
 	offsets := []int64{0}
-	if size < 64 {
-		return offsets
+	if ovs := idarc.ExecutableOverlayOffsets(r, size); len(ovs) > 0 {
+		offsets = append(offsets, ovs...)
 	}
-
-	var mz [64]byte
-	if _, err := r.ReadAt(mz[:], 0); err != nil {
-		return offsets
-	}
-	if !((mz[0] == 'M' && mz[1] == 'Z') || (mz[0] == 'Z' && mz[1] == 'M')) {
-		return offsets
-	}
-
-	// Check for PE header first (Win32/Win64 SFX).
-	if peOff, ok := peOverlayOffset(r, size, mz[:]); ok && peOff > 0 && peOff < size {
-		offsets = append(offsets, peOff)
-		return offsets
-	}
-
-	// Check for Win16 NE executable header.
-	if neOff, ok := neOverlayOffset(r, size, mz[:]); ok && neOff > 0 && neOff < size {
-		offsets = append(offsets, neOff)
-		return offsets
-	}
-
-	// Fall back to DOS MZ header image size calculation.
-	lastPageSize := int64(binary.LittleEndian.Uint16(mz[2:4]))
-	pages := int64(binary.LittleEndian.Uint16(mz[4:6]))
-	if pages > 0 {
-		var mzSize int64
-		if lastPageSize == 0 {
-			mzSize = pages * 512
-		} else {
-			mzSize = (pages-1)*512 + lastPageSize
-		}
-		if mzSize > 0 && mzSize < size {
-			offsets = append(offsets, mzSize)
-		}
-	}
-
 	return offsets
-}
-
-func peOverlayOffset(r io.ReaderAt, size int64, mz []byte) (int64, bool) {
-	peHeaderOff := int64(binary.LittleEndian.Uint32(mz[60:64]))
-	if peHeaderOff < 64 || peHeaderOff+24 > size {
-		return 0, false
-	}
-
-	var peHdr [24]byte
-	if _, err := r.ReadAt(peHdr[:], peHeaderOff); err != nil {
-		return 0, false
-	}
-	if string(peHdr[0:4]) != "PE\x00\x00" {
-		return 0, false
-	}
-
-	numSections := int(binary.LittleEndian.Uint16(peHdr[6:8]))
-	optHeaderSize := int64(binary.LittleEndian.Uint16(peHdr[20:22]))
-	secTableOff := peHeaderOff + 24 + optHeaderSize
-	if numSections <= 0 || numSections > 96 || secTableOff+int64(numSections)*40 > size {
-		return 0, false
-	}
-
-	var maxEnd int64
-	var sec [40]byte
-	for i := 0; i < numSections; i++ {
-		if _, err := r.ReadAt(sec[:], secTableOff+int64(i)*40); err != nil {
-			return 0, false
-		}
-		rawSize := int64(binary.LittleEndian.Uint32(sec[16:20]))
-		rawPtr := int64(binary.LittleEndian.Uint32(sec[20:24]))
-		if end := rawPtr + rawSize; end > maxEnd {
-			maxEnd = end
-		}
-	}
-
-	if maxEnd > 0 && maxEnd < size {
-		return maxEnd, true
-	}
-	return 0, false
-}
-
-func neOverlayOffset(r io.ReaderAt, size int64, mz []byte) (int64, bool) {
-	neOff := int64(binary.LittleEndian.Uint32(mz[60:64]))
-	if neOff < 64 || neOff+64 > size {
-		return 0, false
-	}
-	var neHdr [64]byte
-	if _, err := r.ReadAt(neHdr[:], neOff); err != nil {
-		return 0, false
-	}
-	if neHdr[0] != 'N' || neHdr[1] != 'E' {
-		return 0, false
-	}
-	segCount := int(binary.LittleEndian.Uint16(neHdr[28:30]))
-	segTabRel := int64(binary.LittleEndian.Uint16(neHdr[34:36]))
-	alignShift := uint(binary.LittleEndian.Uint16(neHdr[50:52]))
-	if alignShift == 0 {
-		alignShift = 9
-	}
-	if alignShift > 16 || segCount <= 0 || segCount > 256 {
-		return 0, false
-	}
-	segTabOff := neOff + segTabRel
-	if segTabOff+int64(segCount)*8 > size {
-		return 0, false
-	}
-	var maxEnd int64
-	var seg [8]byte
-	for i := 0; i < segCount; i++ {
-		if _, err := r.ReadAt(seg[:], segTabOff+int64(i)*8); err != nil {
-			return 0, false
-		}
-		sector := int64(binary.LittleEndian.Uint16(seg[0:2]))
-		segLen := int64(binary.LittleEndian.Uint16(seg[2:4]))
-		if sector == 0 {
-			continue
-		}
-		if segLen == 0 {
-			segLen = 65536
-		}
-		end := (sector << alignShift) + segLen
-		if end > maxEnd {
-			maxEnd = end
-		}
-	}
-	if maxEnd > 0 && maxEnd < size {
-		return maxEnd, true
-	}
-	return 0, false
 }
 
 // isExecutableStub reports whether the leading bytes look like a known SFX

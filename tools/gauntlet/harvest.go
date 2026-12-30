@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"math/rand"
@@ -236,6 +237,8 @@ func runNegatives(corpusDir string) error {
 
 	// D1. Real common system packages (must classify as system_package, 0 false positives)
 	{
+		arjSig := append([]byte{0x60, 0xea, 0x28, 0x00, 0x1e, 0x06, 0x01, 0x00}, make([]byte, 48)...)
+		binary.LittleEndian.PutUint32(arjSig[44:48], crc32.ChecksumIEEE(arjSig[4:44]))
 		// Standard system package signatures (formats intentionally not natively implemented)
 		sysSamples := []struct {
 			id   string
@@ -247,7 +250,7 @@ func runNegatives(corpusDir string) error {
 			{"lz4", append([]byte{0x04, 0x22, 0x4d, 0x18, 0x64, 0x40, 0xa7}, make([]byte, 48)...)},
 			{"cab", append([]byte("MSCF\x00\x00\x00\x00"), make([]byte, 48)...)},
 			{"rpm", append([]byte{0xed, 0xab, 0xee, 0xdb, 0x03, 0x00}, make([]byte, 90)...)},
-			{"arj", append([]byte{0x60, 0xea, 0x28, 0x00, 0x1e, 0x06, 0x01, 0x00}, make([]byte, 48)...)},
+			{"arj", arjSig},
 			{"lzop", append([]byte{0x89, 'L', 'Z', 'O', 0x00, 0x0d, 0x0a, 0x1a, 0x0a}, make([]byte, 48)...)},
 			{"lrzip", append([]byte("LRZI\x00\x06"), make([]byte, 48)...)},
 			{"rzip", append([]byte("RZIP\x02\x01"), make([]byte, 48)...)},
