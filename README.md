@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (167 Formats)
+## Registered Native Formats (173 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -67,6 +67,7 @@ goextract formats
 | `binhex` | Macintosh BinHex 4.0 (6-bit ASCII + RLE90 + CRC-16/XMODEM, data & resource forks) | `.hqx` | Content (BinHex banner/colon + verified Header CRC-16) |
 | `binscii` | Apple II BinSCII (multi-segment custom-alphabet ASCII encoding, CRC-16/XMODEM) | `.bsc`, `.bsq` | Content (`FiLeStArTfIlEsTaRt` + verified Header2 CRC-16) |
 | `blink` | BLINK Archive (D.T.S. v2.55 CPY, RLE, FIN order-2, LZE LZRW1) | `.bli` | Content (`"Blink by D.T.S.\0"` + version & chunk framing) |
+| `blorb` | Interactive Fiction Blorb (IFF `FORM....IFRS` + `RIdx` resource index, ZCOD/GLUL/PNG/JPEG/AIFF/MOD/IFmd) | `.blb`, `.blorb`, `.gblorb`, `.zblorb` | Content (`FORM` + `IFRS` + `RIdx` chunk validation) |
 | `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |
 | `btoa` | Unix btoa (Ascii85 classic `xbtoa Begin` & `xbtoa5`, size & E/S/R checksum checks) | `.btoa`, `.ab`, `.a85` | Content (`xbtoa Begin`/`xbtoa5` + `xbtoa End N` trailer) |
 | `bzip2` | BZip2 Compressed File (Go stdlib `compress/bzip2`, single-step `.tar.bz2`/`.tbz2`) | `.bz2`, `.tbz2`, `.tbz` | Content (`BZh[1-9]` + `1AY&SY` block magic) |
@@ -135,6 +136,7 @@ goextract formats
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
 | `msa` | Atari ST Magic Shadow Archiver (`0x0E0F` raw & `0xE5`-RLE floppy disk image `.st`) | `.msa` | Content (`0x0E0F` + strict full track-chain geometry validation) |
 | `mscompress` | Microsoft Compress (SZDD, SZ, KWAJ, PC-DOS MRNZ: Store, XOR, LZSS16/18, LZ+Huffman, MSZIP) | `.ex_`, `.dl_`, `.tx_`, `.kwj` | Content (`SZDD`/`SZ`/`KWAJ`/`MRNZ` 8-byte signature) |
+| `mszp` | Microsoft MSZP (chunked 32 KiB MSZIP `"CK"` + raw DEFLATE single-file stream) | `.mszp` | Content (`mszp` + chunk table & `"CK"` block headers) |
 | `mw` | MWSqueeze (Daniel Bernstein Miller-Wegman) | `.mw` | Extension / `-f mw` (headerless) |
 | `nar` | Nix Archive (8-byte aligned recursive directory/regular tree, safe symlink skip) | `.nar` | Content (`nix-archive-1` + S-expression grammar) |
 | `npack` | Symantec / Stac NPack (single-block LZStac installer compressor) | `.npk`, `.lzs` | Content (`MSTSM` + verified LZStac block decode) |
@@ -150,6 +152,7 @@ goextract formats
 | `packit` | Macintosh PackIt (Store `"PMag"` & Static Binary Huffman `"PMa4"`, data & resource forks) | `.pit` | Content (`PMag`/`PMa4` + verified Header CRC-16/XMODEM) |
 | `pak` | Quake / idTech PAK | `.pak` | Content (`PACK` + table validation) |
 | `paq` | oPAQue Archive (Dmitry Dvoinikov v1.0 Store & 12-bit leaf-pruning LZW) | `.paq` | Content (`A0 38 2D 27 26 8C B7 BE` + member chain) |
+| `pc64` | Commodore 64 PC64 Wrapper (26-byte `C64File\0` header + PETSCII filename + PRG/SEQ/USR/REL payload) | `.p00`, `.s00`, `.u00`, `.r00` | Content (`C64File\0` + NUL terminator & payload bounds) |
 | `pcshrink` | PC-Install PC-Shrink (v1 & v2 PKWARE DCL Implode) | `.shr` | Content (`0x74` header markers + DCL stream validation) |
 | `pft` | ImagiSOFT PACKER Archive (v2.0/v3.0 Store & PKWARE DCL Implode, subdirectories) | `.pak`, `.pft` | Content (`00 50 00 14`/`1E` + volume & record chain validation) |
 | `pma` | PMarc (`-pm0-`, `-pm1-`, `-pm2-`) | `.pma` | Content (LHA checksum + `-pm*-`) |
@@ -158,6 +161,8 @@ goextract formats
 | `q` | Quantum Archive (LZ77 + 7-model Arithmetic) | `.q` | Content (`DS` + header validation) |
 | `qfc` | QuickFileCollection (George Lyapko v2 `\x1aQF` & Jason Hood v3 `QF\x1a` with CRC-32) | `.qfc` | Content (`\x1aQF`/`QF\x1a` + entry chain validation) |
 | `qip` | Quarterdeck QIP Archive (v1 `QD` & v2 `QP` PKWARE DCL Implode + CRC-32) | `.qip` | Content (`QP`+index+`QD` or `QD` + DCL validation) |
+| `qrst` | Compaq QRST Disk Image (v1–v4 raw/blank/RLE tracks & v5 PKWARE DCL Implode + IEEE CRC-32 -> `.img`) | `.qrst` | Content (`QRST` + capacity/header & track or v5 bounds) |
+| `qwk` | BBS QWK Messages (`MESSAGES.DAT` 128-byte Sparkware Qmail message blocks -> `.txt`) | `.dat`, `.qwk` | Content (`Produced by Qmail` + 128B message block chain) |
 | `rarc` | Nintendo GameCube/Wii RARC Archive (big-endian directory tree) | `.rarc`, `.arc` | Content (`RARC` + header/node/entry bounds) |
 | `rax` | RAX — Romanian Archiver eXpert (GeCAD v1.02 Store, fixed & dynamic LZ77+Huffman) | `.rax` | Content (`ULEB\n` + version & member record validation) |
 | `red` | Knowledge Dynamics RED Archive (Store & 4 KiB-segmented LH5, CRC-16/IBM-3740) | `.red` | Content (`RR\x01` + verified header CRC-16/IBM-3740) |
@@ -175,6 +180,7 @@ goextract formats
 | `sqz` | Squeeze It Archive (Jonas I. Hammarberg v1.08.4 Store & Method 4 32 KiB LZSS+Huffman) | `.sqz` | Content (`HLSQZ1` + header checksum & member chain) |
 | `stc` | Amiga StoneCracker (all 8 generations: v2.71, v2.92, S300, S310, S400, S401, S403, S404 & clones) | `.stc`, `.s404` | Content (`S300`–`S404` header or Gen 1/2 verified full decode) |
 | `stuffit` | StuffIt (Classic v1–v4 & StuffIt 5; Store, RLE90, Compress-14, Huffman, LZAH, Method 13 & Method 15 Arsenic) | `.sit` | Content (`SIT!`/`STxx` + `rLau` or StuffIt 5 banner) |
+| `sunpkg` | Solaris Package Datastream (`# PaCkAgE DaTaStReAm` header + 512B-aligned CPIO streams) | `.pkg` | Content (`# PaCkAgE DaTaStReAm` + `# end of header` + CPIO) |
 | `swag` | SWAG Pascal Packet (LHA-style `-sw0-`/`-sw1-` multi-snippet container) | `.swg` | Content (SWAG header checksum + `-sw0-`/`-sw1-` method) |
 | `tar` | TAR Archive (Go stdlib `archive/tar`: USTAR, GNU, PAX & pre-POSIX V7) | `.tar` | Content (`ustar` @ 257 or V7 512B header checksum) |
 | `tc` | TRS-80 The Compressor (John Lauro Store & TC-RLE archive) | `.arc`, `.tc` | Content (sequential member chain + `0x00`/`0xFF` EOF & RLE check) |
@@ -217,7 +223,7 @@ Common system-package, installer, and disk-image formats outside this set (`7z`,
 
 - **Exact executable overlays**: Win32/Win64 `PE`, Win16 `NE`, and MS-DOS `MZ` executables.
 - **Bounded stub scanning**: Win32 PE stubs with post-section config headers (e.g., `DECLHA3`, Squeez SQX), MS-DOS `.COM` (`0xEB`/`0xE9`, PMarc `-pms-`), Amiga Hunk (`.run`), Atari ST GEMDOS (`.tos`), Sharp X68000 Human68k (`.x`), and `ELF` executables across LHA/LArc/PMarc (`lhark`, `lzs`, `pma`), `ace`, `alz`, `arcfs`, `asd`, `bsa`, `caz`, `egg`, `esp`, `imp`, `lim`, `lza`, `sqx`, `sqz`, `uc`, `uha`, and `zip`, plus system-package SFX identification (`7z`, `rar`, `cab`).
-- **Multi-layer wrapper detection**: `goextract identify` peeks inside single-file compressors and wrappers (`gzip`, `bzip2`, `compress`, `xz`, `lzip`, `macbinary`, `applesingle`, `binhex`, `binscii`, `btoa`, `yenc`, `xx34`, `uue`, `xxe`, `freeze`, `pack`, `squeeze`, `crunch`, `crlzh`, `mscompress`, `diet`, `lzz`, `squash`, `ttcomp`, `lzs221`, `npack`, `cork`, `compact`, `powerpacker`, `rnc`, `packice`, `imploder`, `crm`, `atomik`, `stc`, `lob`, `packfire`, `xpk`) up to 3 layers deep (bounded to 256 KiB, zero-copy for MacBinary/AppleSingle) to report chains such as `GZIP Compressed File -> TAR Archive` or `MacBinary -> StuffIt Archive` (and `inner` in `--json`).
+- **Multi-layer wrapper detection**: `goextract identify` peeks inside single-file compressors and wrappers (`gzip`, `bzip2`, `compress`, `xz`, `lzip`, `macbinary`, `applesingle`, `binhex`, `binscii`, `btoa`, `yenc`, `xx34`, `uue`, `xxe`, `freeze`, `pack`, `squeeze`, `crunch`, `crlzh`, `mscompress`, `mszp`, `diet`, `lzz`, `squash`, `ttcomp`, `lzs221`, `npack`, `cork`, `compact`, `powerpacker`, `rnc`, `packice`, `imploder`, `crm`, `atomik`, `stc`, `lob`, `packfire`, `xpk`) up to 3 layers deep (bounded to 256 KiB, zero-copy for MacBinary/AppleSingle) to report chains such as `GZIP Compressed File -> TAR Archive` or `MacBinary -> StuffIt Archive` (and `inner` in `--json`).
 
 ## Security
 
@@ -233,7 +239,7 @@ Run the unit test suite across all packages:
 go test ./...
 ```
 
-For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 167 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
+For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 173 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
 
 ## Adding a New Format
 
