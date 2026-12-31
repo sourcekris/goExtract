@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (173 Formats)
+## Registered Native Formats (177 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -66,6 +66,7 @@ goextract formats
 | `binary2` | Apple II Binary II (Gary B. Little FTN `$E0/$8000` 128B headers, chained files, directories & phantoms) | `.bny`, `.bqy`, `.bxy` | Content (`0A 47 4C` + `02` @ offset 18 & chain bounds) |
 | `binhex` | Macintosh BinHex 4.0 (6-bit ASCII + RLE90 + CRC-16/XMODEM, data & resource forks) | `.hqx` | Content (BinHex banner/colon + verified Header CRC-16) |
 | `binscii` | Apple II BinSCII (multi-segment custom-alphabet ASCII encoding, CRC-16/XMODEM) | `.bsc`, `.bsq` | Content (`FiLeStArTfIlEsTaRt` + verified Header2 CRC-16) |
+| `blakhole` | ZipTV BlakHole Archive (Store & raw DEFLATE + IEEE CRC-32) | `.bh` | Content (`BH\x05\x07` + local-header chain validation) |
 | `blink` | BLINK Archive (D.T.S. v2.55 CPY, RLE, FIN order-2, LZE LZRW1) | `.bli` | Content (`"Blink by D.T.S.\0"` + version & chunk framing) |
 | `blorb` | Interactive Fiction Blorb (IFF `FORM....IFRS` + `RIdx` resource index, ZCOD/GLUL/PNG/JPEG/AIFF/MOD/IFmd) | `.blb`, `.blorb`, `.gblorb`, `.zblorb` | Content (`FORM` + `IFRS` + `RIdx` chunk validation) |
 | `bsa` | PhysTechSoft BSA / BSN (Store, LZSS M2/3/5/6, LZ77 M7, PPM M9) | `.bsa`, `.bsn` | Content (`\xffBSG`/`\xffBSA` or BSA `0xAE` header) |
@@ -131,6 +132,7 @@ goextract formats
 | `macbinary` | MacBinary (I / II / III) | `.bin`, `.macbin` | Content (128B header + `mBIN` / CRC-16) |
 | `mar` | Melting Pot Archiver (Store, LZH, BWT, PPM + Delta) | `.mar` | Content (`MAr0`) |
 | `mdcd` | MDCD Archive (DOS LE & Mac/Links BE `.crs`; Store, LZW/LZD, CRC-16/XMODEM) | `.md`, `.mdcd`, `.crs` | Content (`MDmd` + LE/BE header validation) |
+| `mediapaq` | MasterClips / IMSI MediaPaq DCF Catalog (`EKIF` + `0x009B` TOC, GIF/BMP/TIFF/JPEG/PNG previews & WMF/ZIP native assets) | `.dcf`, `.paq` | Content (`EKIF` + verified TOC & extent bounds) |
 | `micrognosis` | Micrognosis Compression Archiver (v1.0 `-ah0-`, `-hf0-`, `-ari-`, `-lh0-`/`-lh4-`/`-lh5-`) | `.mar` | Content (LHA checksum + `-ah0-`/`-hf0-`/`-ari-` or Stratus header) |
 | `mozmar` | Mozilla Archive (MAR1 update container) | `.mar` | Content (`MAR1` + big-endian index bounds) |
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
@@ -171,6 +173,7 @@ goextract formats
 | `rnca` | Rob Northen RNC Archive (`RNCA` multi-file container with `RNC\x00`/`RNC\x01`/`RNC\x02` members & subdirectories) | `.rnc`, `.rnca` | Content (`RNCA` + directory table & member offset bounds) |
 | `sar` | SAR Archive (` LH0 `, ` LH5 `) | `.sar` | Content (LHA checksum + ` LH*-`) |
 | `selectware` | SelectWare Archive (uncompressed DOS `FindFirst` directory tree container) | `.swt` | Content (`SelectWare Technologies demo file\n\x1a` 40B signature) |
+| `shrink` | Amiga Shrink (IFF `FORM....CDAF` Store & adaptive arithmetic+LZ77 DeShrink, CRC-16/ARC) | `.shr` | Content (`FORM` + `CDAF` + `NAME` `"shrink"` + FILE/BODY chain) |
 | `siva` | Siva Archive (v1 multi-block big-endian `IBA` index, override/delete semantics, CRC-32) | `.siva` | Content (EOF footer + `IBA\x01` index & CRC-32) |
 | `sky` | SKY Archive (v1.15 Store, SuperFast, Huffman) | `.sky` | Content (`0x40BC` archive + `0x1C94` entry chain) |
 | `spark` | Acorn Spark Archive (RISC OS ARC methods `0x81`–`0x89`, LZW `0xFF`, nested `0xDDC` subdirs) | `.spk`, `.arc` | Content (`0x1A` + high-bit Spark method + RISC OS metadata) |
@@ -193,6 +196,7 @@ goextract formats
 | `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
 | `wad` | Doom / Quake / Half-Life WAD (`IWAD`, `PWAD`, `WAD2`, `WAD3`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD`/`WAD2`/`WAD3` + directory table validation) |
 | `warc` | Web Archive (ISO 28500 `WARC/1.0` & `WARC/1.1` record extraction) | `.warc` | Content (`WARC/1.0`/`WARC/1.1` + `Content-Length` framing) |
+| `wraptor` | Commodore 64/128 WRAptor (Bill Lucier dynamic-width LZSS, SEQ/PRG/USR & GEOS `.cvt`) | `.wra`, `.wr3` | Content (`\xFFBL\xFF` + NUL-terminated name & file type) |
 | `wrp` | Amiga Warp Disk Image (`Warp v1.1\0` None, RLE, LZW, LZW+RLE tracks -> `.adf`, CRC-16/ARC) | `.wrp` | Content (`Warp v1.1\0` + track block chain & CRC-16/ARC) |
 | `x` | X1 Archive (Stig Valentini v0.95a Store & XLZ 64 KiB LZ77+Huffman, normal & solid) | `.x` | Content (entry header checksum & structural chain) |
 | `xar` | XAR Archive (`.xar` / macOS `.pkg` XML TOC; Store, zlib/gzip, bzip2, LZMA/XZ, SHA/MD5) | `.xar`, `.pkg` | Content (`xar!` + zlib XML TOC validation) |
@@ -239,7 +243,7 @@ Run the unit test suite across all packages:
 go test ./...
 ```
 
-For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 173 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
+For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 177 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
 
 ## Adding a New Format
 
