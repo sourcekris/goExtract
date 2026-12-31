@@ -161,7 +161,25 @@ func decodePosition(br *bitreader.MSBReader) (int, error) {
 // DecodeLH1 decompresses standard LHarc -lh1- (4 KiB LZSS + adaptive Huffman),
 // used by ARX and MicroFox PUT (-lZ1-).
 func DecodeLH1(r io.Reader, w io.Writer, origLen int64) error {
+	return decodeLH1WithInit(r, w, origLen, false)
+}
+
+// DecodeLZHUF decompresses classic Okumura LZHUF.C (4 KiB LZSS + adaptive
+// Huffman where window [0..4035] is initialized to 0x20 spaces and [4036..4095]
+// to 0x00 zeroes, starting at position 4036), used by Amiga LhWarp and AmiPack.
+func DecodeLZHUF(r io.Reader, w io.Writer, origLen int64) error {
+	return decodeLH1WithInit(r, w, origLen, true)
+}
+
+func decodeLH1WithInit(r io.Reader, w io.Writer, origLen int64, zeroTail bool) error {
 	rb := ringbuf.New(4096, 0x20, w, origLen)
+	if zeroTail {
+		const startPos = 4096 - 60
+		for i := startPos; i < 4096; i++ {
+			rb.Buf[i] = 0
+		}
+		rb.Pos = startPos
+	}
 	br := bitreader.NewMSB(r)
 	st := newLH1State()
 

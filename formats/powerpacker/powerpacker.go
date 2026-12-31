@@ -32,6 +32,7 @@ func (f *Format) Headerless() bool     { return false }
 type header struct {
 	variant    string
 	obfuscated bool
+	isXPK      bool
 	modeTable  [4]uint32
 	rawSize    uint32
 	startShift uint32
@@ -357,7 +358,9 @@ func decode(data []byte, h *header) ([]byte, error) {
 	}
 
 	startOff := 8
-	if h.obfuscated {
+	if h.isXPK {
+		startOff = 0
+	} else if h.obfuscated {
 		startOff = 10
 	}
 	in, err := cruncher.NewBackwardInput(data, startOff, h.dataStart)
@@ -520,4 +523,59 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		CompressedSize: size,
 		Method:         h.variant,
 	}, bytes.NewReader(raw))
+}
+
+// DecodeXPKChunk decompresses a PowerPacker payload stored inside an XPK PWPK
+// chunk into dst, caching the efficiency mode across chunks in *state.
+func DecodeXPKChunk(chunk, dst []byte, state *any) error {
+	if len(chunk) < 4 {
+		return fmt.Errorf("powerpacker: XPK chunk too short")
+	}
+	dataStart := len(chunk) - 4
+	var modeIdx uint32
+	if *state != nil {
+		var ok bool
+		modeIdx, ok = (*state).(uint32)
+		if !ok {
+			return fmt.Errorf("powerpacker: invalid XPK state")
+		}
+	} else {
+		modeIdx = binary.BigEndian.Uint32(chunk[dataStart : dataStart+4])
+		if modeIdx > 4 {
+			return fmt.Errorf("powerpacker: invalid XPK mode %d", modeIdx)
+		}
+		*state = modeIdx
+		if dataStart < 4 {
+			return fmt.Errorf("powerpacker: XPK chunk truncated")
+		}
+		dataStart -= 4
+	}
+
+	modeMap := [5]uint32{0x09090909, 0x090a0a0a, 0x090a0b0b, 0x090a0c0c, 0x090a0c0d}
+	mode := modeMap[modeIdx]
+	var mt [4]uint32
+	for i := 0; i < 4; i++ {
+		mt[i] = mode >> 24
+		mode <<= 8
+	}
+
+	tmp := binary.BigEndian.Uint32(chunk[dataStart : dataStart+4])
+	rawSize := tmp >> 8
+	startShift := tmp & 0xff
+	if rawSize == 0 || startShift >= 0x20 || int(rawSize) != len(dst) {
+		return fmt.Errorf("powerpacker: invalid XPK trailer")
+	}
+	raw, err := decode(chunk, &header{
+		variant:    "PWPK",
+		isXPK:      true,
+		modeTable:  mt,
+		rawSize:    rawSize,
+		startShift: startShift,
+		dataStart:  dataStart,
+	})
+	if err != nil {
+		return err
+	}
+	copy(dst, raw)
+	return nil
 }

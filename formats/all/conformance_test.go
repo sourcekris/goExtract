@@ -1737,15 +1737,15 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"abe", "acb", "ace", "afx", "ain", "aldus", "allegro", "alz", "amg", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"abe", "acb", "ace", "afx", "ain", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
 		"arhangel", "arq", "arx", "asd", "atomik", "bar", "bga", "big", "binary2", "binhex", "binscii", "blink", "bsa", "btoa", "bzip2", "c64arc", "c64lbr", "car", "caz",
-		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "diet", "dwc", "dzip", "edipack", "egg", "eri",
+		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "diet", "dms", "dwc", "dzip", "edipack", "egg", "eri",
 		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "imploder", "isz", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lif", "lim", "lob", "lynx", "lza", "lzip", "lzs", "lzs221", "lzw",
-		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "mscompress", "mw", "nar", "npack",
-		"nsk", "nufx", "oberon", "os2pack", "pack", "packdir", "packfire", "packice", "packit", "pak", "paq", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "rarc", "rax",
+		"jrc", "kgb", "lbr", "lhark", "lhwarp", "lif", "lim", "lob", "lynx", "lza", "lzip", "lzs", "lzs221", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "micrognosis", "mozmar", "mpc", "msa", "mscompress", "mw", "nar", "npack",
+		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "paq", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "rarc", "rax",
 		"red", "rkv", "rnc", "rnca", "sar", "selectware", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "swag", "tar", "tc", "tnef", "tpac", "tsc", "ttcomp", "uc",
-		"uha", "uue", "wad", "warc", "x", "xar", "xie", "xp3", "xx34", "xxe", "xz", "yac", "yenc", "zar", "zet",
+		"uha", "uue", "wad", "warc", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "yenc", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()

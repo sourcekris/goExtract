@@ -337,3 +337,26 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		Method:         "Imploder-" + h.variant,
 	}, bytes.NewReader(raw))
 }
+
+// DecodeXPKChunk decompresses a File Imploder payload stored inside an XPK
+// IMPL chunk into dst (XPK IMPL omits the trailing 4-byte checksum).
+func DecodeXPKChunk(chunk, dst []byte) error {
+	if len(chunk) < 0x2e {
+		return fmt.Errorf("imploder: XPK chunk too short")
+	}
+	rawSize := binary.BigEndian.Uint32(chunk[4:8])
+	endOffset := binary.BigEndian.Uint32(chunk[8:12])
+	if (endOffset&1) != 0 || endOffset < 0x0c || int(endOffset)+0x2e > len(chunk) || int(rawSize) != len(dst) {
+		return fmt.Errorf("imploder: invalid XPK chunk header")
+	}
+	raw, err := decode(chunk, &header{
+		variant:   "IMPL",
+		rawSize:   rawSize,
+		endOffset: endOffset,
+	})
+	if err != nil {
+		return err
+	}
+	copy(dst, raw)
+	return nil
+}

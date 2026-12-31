@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (160 Formats)
+## Registered Native Formats (167 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -46,6 +46,7 @@ goextract formats
 | `allegro` | Allegro Packfile (`slh!` LZSS & `slh.` uncompressed streams + `ALL.` nested datafiles) | `.dat` | Content (`slh!`/`slh.` + `ALL.` or verified LZSS stream) |
 | `alz` | ESTsoft ALZip (Store, Deflate) | `.alz` | Content (`ALZ\x01`) |
 | `amg` | AMGC / AMG Archive (v2.2 Store, SuperFast `-ms`, Huffman `-mf`/`-ml`/`-mn`/`-mm`, CR→CRLF) | `.amg`, `.oop` | Content (`0x36AD` archive + `0x1C94` entry chain) |
+| `amipack` | Amiga AmiPack (`AMPK` multi-file archive: Stored, Medium LZARI, Fast LZSS, Slow LZHUF) | `.ampk` | Content (`AMPK` + directory/entry table validation) |
 | `aombar` | Age of Mythology / AoE3 BAR Archive (v2/v3 & v6 Store, `l33t`/zlib, UTF-16LE paths) | `.bar` | Content (`ESPN` + `0x44332211` + file table validation) |
 | `appledouble` | AppleDouble (RFC 1740 v1/v2 resource fork, comments & Finder metadata) | `.adf` (`._*`) | Content (`0x00051607`) |
 | `applesingle` | AppleSingle (RFC 1740 v1/v2) | `.as` | Content (`0x00051600`) |
@@ -87,6 +88,7 @@ goextract formats
 | `cru` | PocketWare CRUSH | `.cru` | Content (`CRUSH v*`) |
 | `crunch` | CP/M Crunch (v1 & v2 LZW + RLE90) | `.zzz`, `.crn` | Content (`76 FE` + header check) |
 | `diet` | DIET Compressed File (Teddy Matsumoto v1.00–v1.45 data, COM & EXE, CRC-16/ARC) | `.diet`, `.dlz` | Content (`B4 4C CD 21 9D 89` / `9D 89 dlz` / COM & MZ EXE stubs) |
+| `dms` | Amiga Disk Masher System (NONE, SIMPLE, QUICK, MEDIUM, DEEP, HEAVY1, HEAVY2 + obfuscated key recovery) | `.dms` | Content (`DMS!` + header/track CRC-16 & checksum verification) |
 | `dwc` | DWC Archive (DWC LZW, Store) | `.dwc` | Content (EOF `DWC` trailer + directory) |
 | `dzip` | Dzip Archive (v2/v3 Store, Zlib, directories, Quake PAK, CRC-32) | `.dz` | Content (`DZ` + version & directory validation) |
 | `edipack` | EDI Install Pack (EDILZSS1, EDILZSS2 & EDI LZSSLib) | `.edi`, `.lz1`, `.lz2` | Content (`EDILZSS1`/`EDILZSS2`) |
@@ -113,6 +115,7 @@ goextract formats
 | `kgb` | KGB Archiver (PAQ6v2, levels 0–9) | `.kgb`, `.kge` | Content (`KGB_arch -<level>`) |
 | `lbr` | CP/M Library Archive (LUDEF5, CRC-16/XMODEM) | `.lbr` | Content (structural slot 0 + CRC-16) |
 | `lhark` | LHARK / LHA / LHice (`-lh0-`–`-lh7-`, `-lhx-`, `-lhd-` & LHARK `-lh7-`, levels 0–3) | `.lzh`, `.lha`, `.ice` | Content (LHA checksum + `-lh*-` header validation) |
+| `lhwarp` | Amiga LhWarp Disk Image (Okumura LZHUF per-track disk archiver, uninverted CRC-32) | `.lhw`, `.lhwarp` | Content (track-chain header + uninverted CRC-32 validation) |
 | `lif` | Knowledge Dynamics LIF Archive (ASCII-hex header, Store & 13-bit LZD, CRC-16/IBM-3740) | `.lif` | Content (34B ASCII-hex header + verified compressed CRC-16) |
 | `lim` | LIMIT Archive (J.Y. Lim v1.0–v1.2 Store & 32 KiB LZ77+Huffman) | `.lim` | Content (`LM\x1a` + record chain & `0xF813` EOF) |
 | `lob` | Amiga LOB File Compressor (1–3 passes across BMC, HUF, LZW, LZB, MSP, MSS) | `.lob` | Content (`\x01LOB`/`\x02LOB`/`\x03LOB` + size/method validation) |
@@ -130,6 +133,7 @@ goextract formats
 | `micrognosis` | Micrognosis Compression Archiver (v1.0 `-ah0-`, `-hf0-`, `-ari-`, `-lh0-`/`-lh4-`/`-lh5-`) | `.mar` | Content (LHA checksum + `-ah0-`/`-hf0-`/`-ari-` or Stratus header) |
 | `mozmar` | Mozilla Archive (MAR1 update container) | `.mar` | Content (`MAR1` + big-endian index bounds) |
 | `mpc` | Marco Czudej's Power Compressor III (v3.00 Store & 9–13-bit leaf-pruning LZW) | `.mp3`, `.mpc` | Content (`MP3\x1a` member chain + `1B 02 02 1A` EOF) |
+| `msa` | Atari ST Magic Shadow Archiver (`0x0E0F` raw & `0xE5`-RLE floppy disk image `.st`) | `.msa` | Content (`0x0E0F` + strict full track-chain geometry validation) |
 | `mscompress` | Microsoft Compress (SZDD, SZ, KWAJ, PC-DOS MRNZ: Store, XOR, LZSS16/18, LZ+Huffman, MSZIP) | `.ex_`, `.dl_`, `.tx_`, `.kwj` | Content (`SZDD`/`SZ`/`KWAJ`/`MRNZ` 8-byte signature) |
 | `mw` | MWSqueeze (Daniel Bernstein Miller-Wegman) | `.mw` | Extension / `-f mw` (headerless) |
 | `nar` | Nix Archive (8-byte aligned recursive directory/regular tree, safe symlink skip) | `.nar` | Content (`nix-archive-1` + S-expression grammar) |
@@ -139,6 +143,7 @@ goextract formats
 | `oberon` | ETH Oberon AsciiCoder (`AsciiCoder.DecodeFiles` / `DecodeText` + `%` hash-predictor compression) | `.cod`, `.obn` | Content (`AsciiCoder.DecodeFiles`/`DecodeText` + base-64 body check) |
 | `os2pack` | IBM OS/2 PACK & PACK2 Archive (`A5 96 FE FF`/`FF FF`/`00 14`/`14 0A` LZW & `FD FF` `FTCOMP` `fT19`/`fT21`) | `.pak`, `.pk2`, `.os2` | Content (`A5 96` + variant signature & member chain) |
 | `pack` | Classic Unix `pack` (canonical Huffman & old V7 PDP-11 Huffman) | `.z` | Content (`1F 1E`/`1F 1F` + verified Huffman tree) |
+| `packdev` | Amiga PackDev Disk Image (`PKD\x13` raw, RunLength, XPK-packed tracks -> `.adf`) | `.dsq`, `.pkd` | Content (`PKD\x13` + track geometry & chunk bounds) |
 | `packdir` | Acorn RISC OS PackDir (recursive directory tree, Store & 12–16-bit LZD) | `.pkd`, `.pak` | Content (`PACK\x00` + maxBits offset & root object header) |
 | `packfire` | Atari ST Pack-Fire (v2.0 `FIRE` backward LZ77 cruncher) | `.fire`, `.pf` | Content (`FIRE` + packed/raw size bounds) |
 | `packice` | Atari ST Pack-Ice (v1.x `Ice!` footer & v2.31+ `ICE!` header, incl. picture C2P unshuffling) | `.ice` | Content (`ICE!`/`Ice!` + header/footer size validation) |
@@ -182,10 +187,12 @@ goextract formats
 | `uue` | Unix UUencode | `.uue`, `.uu` | Content (`begin <mode>` + line-length check) |
 | `wad` | Doom / Quake / Half-Life WAD (`IWAD`, `PWAD`, `WAD2`, `WAD3`, duplicate lump disambiguation) | `.wad` | Content (`IWAD`/`PWAD`/`WAD2`/`WAD3` + directory table validation) |
 | `warc` | Web Archive (ISO 28500 `WARC/1.0` & `WARC/1.1` record extraction) | `.warc` | Content (`WARC/1.0`/`WARC/1.1` + `Content-Length` framing) |
+| `wrp` | Amiga Warp Disk Image (`Warp v1.1\0` None, RLE, LZW, LZW+RLE tracks -> `.adf`, CRC-16/ARC) | `.wrp` | Content (`Warp v1.1\0` + track block chain & CRC-16/ARC) |
 | `x` | X1 Archive (Stig Valentini v0.95a Store & XLZ 64 KiB LZ77+Huffman, normal & solid) | `.x` | Content (entry header checksum & structural chain) |
 | `xar` | XAR Archive (`.xar` / macOS `.pkg` XML TOC; Store, zlib/gzip, bzip2, LZMA/XZ, SHA/MD5) | `.xar`, `.pkg` | Content (`xar!` + zlib XML TOC validation) |
 | `xie` | Mercury Soft MSXiE Archive (v1.40 Store & Okumura `-lh5-`) | `.xie` | Content (`MS` + version/method & member chain validation) |
 | `xp3` | KiriKiri / TVP XP3 Archive (v1/v2, raw & zlib index, Store & Zlib segments, Adler-32) | `.xp3` | Content (11-byte XP3 magic + index validation) |
+| `xpk` | Amiga XPK (`XPKF` chunked container supporting 50 sub-codecs incl. SQSH, NUKE, MASH, SHRI, LHLB, PPMQ, SASC/SHSC, ELZX, CRM2, IMPL, PWPK) | `.xpk`, `.xpkf` | Content (`XPKF` + 36B XOR header checksum & stream bounds) |
 | `xx34` | XX3402 Multi-Block XXencode (`*XX3402-...-1-OF-...` multi-part archive) | `.xx34`, `.xx`, `.xxe` | Content (`*XX3402-` structured block header) |
 | `xxe` | XXencode | `.xxe`, `.xxenc`, `.xx` | Content (`begin <mode>` + XX alphabet check) |
 | `xz` | XZ Compressed File (pure-Go LZMA2/Delta/x86 BCJ, single-step `.tar.xz`/`.txz`) | `.xz`, `.txz` | Content (`FD 37 7A 58 5A 00` + stream validation) |
@@ -210,7 +217,7 @@ Common system-package, installer, and disk-image formats outside this set (`7z`,
 
 - **Exact executable overlays**: Win32/Win64 `PE`, Win16 `NE`, and MS-DOS `MZ` executables.
 - **Bounded stub scanning**: Win32 PE stubs with post-section config headers (e.g., `DECLHA3`, Squeez SQX), MS-DOS `.COM` (`0xEB`/`0xE9`, PMarc `-pms-`), Amiga Hunk (`.run`), Atari ST GEMDOS (`.tos`), Sharp X68000 Human68k (`.x`), and `ELF` executables across LHA/LArc/PMarc (`lhark`, `lzs`, `pma`), `ace`, `alz`, `arcfs`, `asd`, `bsa`, `caz`, `egg`, `esp`, `imp`, `lim`, `lza`, `sqx`, `sqz`, `uc`, `uha`, and `zip`, plus system-package SFX identification (`7z`, `rar`, `cab`).
-- **Multi-layer wrapper detection**: `goextract identify` peeks inside single-file compressors and wrappers (`gzip`, `bzip2`, `compress`, `xz`, `lzip`, `macbinary`, `applesingle`, `binhex`, `binscii`, `btoa`, `yenc`, `xx34`, `uue`, `xxe`, `freeze`, `pack`, `squeeze`, `crunch`, `crlzh`, `mscompress`, `diet`, `lzz`, `squash`, `ttcomp`, `lzs221`, `npack`, `cork`, `compact`, `powerpacker`, `rnc`, `packice`, `imploder`, `crm`, `atomik`, `stc`, `lob`, `packfire`) up to 3 layers deep (bounded to 256 KiB, zero-copy for MacBinary/AppleSingle) to report chains such as `GZIP Compressed File -> TAR Archive` or `MacBinary -> StuffIt Archive` (and `inner` in `--json`).
+- **Multi-layer wrapper detection**: `goextract identify` peeks inside single-file compressors and wrappers (`gzip`, `bzip2`, `compress`, `xz`, `lzip`, `macbinary`, `applesingle`, `binhex`, `binscii`, `btoa`, `yenc`, `xx34`, `uue`, `xxe`, `freeze`, `pack`, `squeeze`, `crunch`, `crlzh`, `mscompress`, `diet`, `lzz`, `squash`, `ttcomp`, `lzs221`, `npack`, `cork`, `compact`, `powerpacker`, `rnc`, `packice`, `imploder`, `crm`, `atomik`, `stc`, `lob`, `packfire`, `xpk`) up to 3 layers deep (bounded to 256 KiB, zero-copy for MacBinary/AppleSingle) to report chains such as `GZIP Compressed File -> TAR Archive` or `MacBinary -> StuffIt Archive` (and `inner` in `--json`).
 
 ## Security
 
@@ -226,7 +233,7 @@ Run the unit test suite across all packages:
 go test ./...
 ```
 
-For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 160 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
+For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 167 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
 
 ## Adding a New Format
 

@@ -426,8 +426,11 @@ func NewForwardOutput(buf []byte, startOffset, endOffset int) (*ForwardOutput, e
 	return &ForwardOutput{buf: buf, start: startOffset, cur: startOffset, end: endOffset}, nil
 }
 
-func (o *ForwardOutput) EOF() bool   { return o.cur >= o.end }
-func (o *ForwardOutput) Offset() int { return o.cur }
+func (o *ForwardOutput) EOF() bool        { return o.cur >= o.end }
+func (o *ForwardOutput) Offset() int      { return o.cur }
+func (o *ForwardOutput) StartOffset() int { return o.start }
+func (o *ForwardOutput) EndOffset() int   { return o.end }
+func (o *ForwardOutput) Remaining() int   { return o.end - o.cur }
 
 func (o *ForwardOutput) WriteByte(v byte) error {
 	if o.cur >= o.end {
@@ -461,6 +464,35 @@ func (o *ForwardOutput) CopyDefault(distance, count int, def byte) error {
 		}
 		for i := 0; i < prevCount; i++ {
 			o.buf[o.cur] = def
+			o.cur++
+		}
+	}
+	for i := prevCount; i < count; i++ {
+		o.buf[o.cur] = o.buf[o.cur-distance]
+		o.cur++
+	}
+	return nil
+}
+
+// CopyPrev copies count bytes from distance bytes back, seamlessly reaching
+// into prev (bytes decoded prior to o.start) when distance exceeds o.cur-o.start.
+func (o *ForwardOutput) CopyPrev(distance, count int, prev []byte) error {
+	if distance <= 0 || count < 0 || o.cur+count > o.end {
+		return ErrDecompress
+	}
+	prevCount := 0
+	if o.start+distance > o.cur {
+		need := o.start + distance - o.cur
+		if need > len(prev) {
+			return ErrDecompress
+		}
+		prevStart := len(prev) - need
+		prevCount = need
+		if prevCount > count {
+			prevCount = count
+		}
+		for i := 0; i < prevCount; i++ {
+			o.buf[o.cur] = prev[prevStart+i]
 			o.cur++
 		}
 	}

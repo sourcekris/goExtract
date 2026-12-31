@@ -147,3 +147,65 @@ func TestVLCAndHuffTree(t *testing.T) {
 		t.Fatal("expected ReadBE32 OOB error")
 	}
 }
+
+func TestForwardOutputCopyPrev(t *testing.T) {
+	prev := []byte("HELLO_")
+	dst := make([]byte, 8)
+	fo, err := NewForwardOutput(dst, 0, len(dst))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fo.WriteByte('W'); err != nil {
+		t.Fatal(err)
+	}
+	// Copy 5 bytes starting 6 bytes back ("ELLO_" from prev, then 'W' from dst).
+	if err := fo.CopyPrev(6, 6, prev); err != nil {
+		t.Fatal(err)
+	}
+	if err := fo.WriteByte('!'); err != nil {
+		t.Fatal(err)
+	}
+	if string(dst) != "WELLO_W!" {
+		t.Fatalf("CopyPrev = %q, want %q", string(dst), "WELLO_W!")
+	}
+	if err := fo.CopyPrev(100, 1, prev); err == nil {
+		t.Fatal("expected OOB CopyPrev error")
+	}
+}
+
+func TestDynamicHuffman(t *testing.T) {
+	d, err := NewDynamicHuffman(4, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Initial balanced 4-leaf tree: codes 00, 01, 10, 11 map to 4 distinct leaves.
+	seen := map[uint32]bool{}
+	for bits := uint32(0); bits < 4; bits++ {
+		idx := 0
+		sym, err := d.Decode(func() (uint32, error) {
+			b := (bits >> (1 - idx)) & 1
+			idx++
+			return b, nil
+		})
+		if err != nil {
+			t.Fatalf("Decode(%02b) error: %v", bits, err)
+		}
+		seen[sym] = true
+	}
+	if len(seen) != 4 {
+		t.Fatalf("expected 4 distinct leaves, got %v", seen)
+	}
+	for i := 0; i < 10; i++ {
+		d.Update(0)
+	}
+	if d.MaxFrequency() != 14 {
+		t.Fatalf("MaxFrequency = %d, want 14", d.MaxFrequency())
+	}
+	d.Halve()
+	if d.MaxFrequency() >= 14 {
+		t.Fatalf("MaxFrequency did not decrease after Halve: %d", d.MaxFrequency())
+	}
+	if _, err := NewDynamicHuffman(4, 5); err == nil {
+		t.Fatal("expected error for initialCount > maxCount")
+	}
+}

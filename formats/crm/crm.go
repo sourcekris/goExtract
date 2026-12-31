@@ -359,3 +359,21 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		Method:         h.variant,
 	}, bytes.NewReader(raw))
 }
+
+// DecodeXPKChunk decompresses a Crunch-Mania payload stored inside an XPK
+// CRM2 or CRMS chunk into dst.
+func DecodeXPKChunk(chunk, dst []byte) error {
+	h, err := parseHeader(bytes.NewReader(chunk), int64(len(chunk)))
+	if err != nil {
+		return err
+	}
+	if int(h.rawSize) != len(dst) {
+		return fmt.Errorf("crm: XPK chunk raw size mismatch (%d != %d)", h.rawSize, len(dst))
+	}
+	raw, err := decode(chunk, h)
+	if err != nil {
+		return err
+	}
+	copy(dst, raw)
+	return nil
+}
