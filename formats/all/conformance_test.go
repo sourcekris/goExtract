@@ -797,7 +797,941 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			originalName: "mystery.bin",
 			wantFiles:    map[string]string{"0": "YBS"},
 		},
+		{
+			id:           "gxlib",
+			data:         buildGoldenGXLib(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "GXLIB"},
+		},
+		{
+			id:           "pcxlib",
+			data:         buildGoldenPCXLib(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "PCXLIB"},
+		},
+		{
+			id:           "t64",
+			data:         buildGoldenT64(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0.prg": "\x01\x08T64"},
+		},
+		{
+			id:           "palmdb",
+			data:         buildGoldenPalmDB(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"code_0001.bin": "PALMDB"},
+		},
+		{
+			id:           "nsa",
+			data:         buildGoldenNSA(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "NSA"},
+		},
+		{
+			id:           "mmfw",
+			data:         buildGoldenMMFW(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "MMFW"},
+		},
+		{
+			id:           "dosbackup",
+			data:         buildGoldenDOSBackup(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "DOSBACKUP"},
+		},
+		{
+			id:           "bzip",
+			data:         buildGoldenBZip(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "BZIP"},
+		},
+		{
+			id:           "sis",
+			data:         buildGoldenSIS(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "SIS"},
+		},
+		{
+			id:           "instarch",
+			data:         buildGoldenInstArch(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AIAIAIAIAIAIA"},
+		},
+		{
+			id:           "lgcompress",
+			data:         buildGoldenLGCompress(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "AIAIAIAIAIAIA"},
+		},
+		{
+			id:           "dskexp",
+			data:         buildGoldenDskExp(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.ima": string(buildGoldenDskExpImage())},
+		},
+		{
+			id:           "tpk",
+			data:         buildGoldenTPK(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "TPK"},
+		},
+		{
+			id:           "zsq",
+			data:         buildGoldenZSQ(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ZSQ"},
+		},
+		{
+			id:           "zoom",
+			data:         buildGoldenZoom(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.adf": string(buildGoldenZoomImage())},
+		},
+		{
+			id:           "diskdoubler",
+			data:         buildGoldenDiskDoubler(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin": "DISKDOUBLER"},
+		},
+		{
+			id:           "nowcompress",
+			data:         buildGoldenNowCompress(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "NOWCOMPRESS"},
+		},
+		{
+			id:           "turbopacker",
+			data:         buildGoldenTPWM(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "TPWM"},
+		},
+		{
+			id:           "mmcmp",
+			data:         buildGoldenMMCMP(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "MMCMP"},
+		},
+		{
+			id:           "pmc",
+			data:         buildGoldenPMC(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "PMC"},
+		},
+		{
+			id:           "vic2",
+			data:         buildGoldenVic2(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "V2V2"},
+		},
+		{
+			id:           "jampacker",
+			data:         buildGoldenJAMPacker(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": "JAM!"},
+		},
+		{
+			id:           "spacemaker",
+			data:         buildGoldenSpacemaker(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.unpacked.com": "0123456789ABCDEFGHIJKLMNO_SPACE!"},
+		},
+		{
+			id:           "exepack",
+			data:         buildGoldenEXEPACK(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.unpacked.exe": string(buildGoldenEXEPACKWant())},
+		},
+		{
+			id:           "lzexe",
+			data:         buildGoldenLZEXE(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.unpacked.exe": string(buildGoldenLZEXEWant())},
+		},
+		{
+			id:           "adf",
+			data:         buildGoldenADF(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ADF"},
+		},
+		{
+			id:           "d64",
+			data:         buildGoldenD64(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0.prg": "D64"},
+		},
+		{
+			id:           "atr",
+			data:         buildGoldenATR(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0.TXT": "ATR"},
+		},
+		{
+			id:           "stx",
+			data:         buildGoldenSTX(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.st": string(buildGoldenSTXWant())},
+		},
+		{
+			id:           "eaarch",
+			data:         buildGoldenEAArch(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "EAARCH"},
+		},
+		{
+			id:           "artipack",
+			data:         buildGoldenArtipack(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": ""},
+		},
+		{
+			id:           "ar001",
+			data:         buildGoldenAR001(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AR001"},
+		},
+		{
+			id:           "jfx1",
+			data:         buildGoldenJFX1(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.bin.out": ""},
+		},
+		{
+			id:           "tlzrw1",
+			data:         buildGoldenTLZRW1(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"mystery.txt": ""},
+		},
+		{
+			id:           "zooz",
+			data:         buildGoldenZooZ(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "ZOOZ"},
+		},
 	}
+}
+
+func buildGoldenADF() []byte {
+	payload := []byte("ADF")
+	buf := make([]byte, 901120)
+	copy(buf[0:4], []byte{'D', 'O', 'S', 0x01}) // FFS
+	binary.BigEndian.PutUint32(buf[8:12], 880)
+	root := buf[880*512 : 881*512]
+	binary.BigEndian.PutUint32(root[0:4], 2)
+	binary.BigEndian.PutUint32(root[12:16], 72)
+	binary.BigEndian.PutUint32(root[24:28], 881)
+	binary.BigEndian.PutUint32(root[508:512], 1)
+
+	fh := buf[881*512 : 882*512]
+	binary.BigEndian.PutUint32(fh[0:4], 2)
+	binary.BigEndian.PutUint32(fh[4:8], 881)
+	binary.BigEndian.PutUint32(fh[8:12], 1)
+	binary.BigEndian.PutUint32(fh[16:20], 882)
+	binary.BigEndian.PutUint32(fh[24+4*71:28+4*71], 882)
+	binary.BigEndian.PutUint32(fh[512-188:512-184], uint32(len(payload)))
+	fh[512-80] = 1
+	fh[512-79] = '0'
+	binary.BigEndian.PutUint32(fh[508:512], 0xFFFFFFFD)
+
+	copy(buf[882*512:], payload)
+	return buf
+}
+
+func buildGoldenD64() []byte {
+	payload := []byte("D64")
+	buf := make([]byte, 683*256)
+	bamOff := 357 * 256
+	buf[bamOff+0] = 18
+	buf[bamOff+1] = 1
+	buf[bamOff+2] = 0x41
+	buf[bamOff+3] = 0x00
+	buf[bamOff+0xA0] = 0xA0
+	buf[bamOff+0xA1] = 0xA0
+	buf[bamOff+0xA5] = '2'
+	buf[bamOff+0xA6] = 'A'
+
+	dirOff := 358 * 256
+	buf[dirOff+0] = 0
+	buf[dirOff+1] = 0xFF
+	buf[dirOff+2] = 0x82 // PRG
+	buf[dirOff+3] = 1
+	buf[dirOff+4] = 0
+	buf[dirOff+5] = '0'
+	for i := 6; i < 21; i++ {
+		buf[dirOff+i] = 0xA0
+	}
+	binary.LittleEndian.PutUint16(buf[dirOff+30:dirOff+32], 1)
+
+	buf[0] = 0
+	buf[1] = byte(len(payload) + 1)
+	copy(buf[2:], payload)
+	return buf
+}
+
+func buildGoldenATR() []byte {
+	payload := []byte("ATR")
+	const imgSize = 720 * 128
+	buf := make([]byte, 16+imgSize)
+	buf[0], buf[1] = 0x96, 0x02
+	binary.LittleEndian.PutUint16(buf[2:4], imgSize/16)
+	binary.LittleEndian.PutUint16(buf[4:6], 128)
+	dirPos := 16 + (361-1)*128
+	buf[dirPos+0] = 0x42
+	binary.LittleEndian.PutUint16(buf[dirPos+1:dirPos+3], 1)
+	binary.LittleEndian.PutUint16(buf[dirPos+3:dirPos+5], 10)
+	copy(buf[dirPos+5:dirPos+13], "0       ")
+	copy(buf[dirPos+13:dirPos+16], "TXT")
+	dataPos := 16 + (10-1)*128
+	copy(buf[dataPos:], payload)
+	buf[dataPos+127] = byte(len(payload))
+	return buf
+}
+
+func buildGoldenSTXWant() []byte {
+	var boot [512]byte
+	binary.LittleEndian.PutUint16(boot[11:13], 512)
+	binary.LittleEndian.PutUint16(boot[24:26], 9)
+	binary.LittleEndian.PutUint16(boot[26:28], 1)
+	copy(boot[30:], "STX")
+	return boot[:]
+}
+
+func buildGoldenSTX() []byte {
+	boot := buildGoldenSTXWant()
+	var buf bytes.Buffer
+	var fhdr [16]byte
+	copy(fhdr[0:4], "RSY\x00")
+	binary.LittleEndian.PutUint16(fhdr[4:6], 3)
+	fhdr[10] = 1
+	fhdr[11] = 2
+	buf.Write(fhdr[:])
+	var thdr [16]byte
+	binary.LittleEndian.PutUint32(thdr[0:4], uint32(16+16+len(boot)))
+	binary.LittleEndian.PutUint16(thdr[8:10], 1)
+	binary.LittleEndian.PutUint16(thdr[10:12], 1)
+	buf.Write(thdr[:])
+	var sdesc [16]byte
+	sdesc[10] = 1
+	sdesc[11] = 2
+	buf.Write(sdesc[:])
+	buf.Write(boot)
+	return buf.Bytes()
+}
+
+func buildGoldenEAArch() []byte {
+	payload := []byte("EAARCH")
+	var hdr [48]byte
+	hdr[0], hdr[1], hdr[2] = 0x1A, 'E', 'A'
+	hdr[3] = '0'
+	binary.LittleEndian.PutUint32(hdr[21:25], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[25:29], uint32(len(payload)))
+	hdr[29] = 48
+	hdr[30] = 1
+	return append(hdr[:], payload...)
+}
+
+func buildGoldenArtipack() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("ARTIPACK")
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(0x0100))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(20))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	var rec [34]byte
+	rec[0] = '0'
+	binary.LittleEndian.PutUint32(rec[14:18], 16)
+	binary.LittleEndian.PutUint32(rec[18:22], 0)
+	binary.LittleEndian.PutUint32(rec[22:26], 4)
+	buf.Write(rec[:])
+	return buf.Bytes()
+}
+
+func buildGoldenAR001() []byte {
+	payload := []byte("AR001")
+	var body bytes.Buffer
+	_ = binary.Write(&body, binary.LittleEndian, uint16(0))
+	body.WriteByte(0)
+	body.Write(make([]byte, 5))
+	_ = binary.Write(&body, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&body, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&body, binary.LittleEndian, crc16.ChecksumX25(payload))
+	body.WriteByte('0')
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.LittleEndian, uint16(body.Len()))
+	out.Write(body.Bytes())
+	_ = binary.Write(&out, binary.LittleEndian, crc16.ChecksumX25(body.Bytes()))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	out.Write(payload)
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	return out.Bytes()
+}
+
+func buildGoldenJFX1() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("JFX1")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	return buf.Bytes()
+}
+
+func buildGoldenTLZRW1() []byte {
+	var buf bytes.Buffer
+	buf.WriteString("!HZL")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(0))
+	buf.WriteString(".TXT")
+	return buf.Bytes()
+}
+
+func buildGoldenZooZ() []byte {
+	payload := []byte("ZOOZ")
+	var hdr [36]byte
+	hdr[0], hdr[1], hdr[2] = 0xFE, 0x07, 0x01
+	binary.LittleEndian.PutUint16(hdr[8:10], crc16.ChecksumARC(payload))
+	binary.LittleEndian.PutUint32(hdr[10:14], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[14:18], uint32(len(payload)))
+	hdr[18] = 1
+	hdr[22] = '0'
+	return append(hdr[:], payload...)
+}
+
+func buildGoldenGXLib() []byte {
+	payload := []byte("GXLIB")
+	hdr := make([]byte, 128)
+	hdr[0], hdr[1] = 0x01, 0xCA
+	copy(hdr[2:], "Copyright (c) Genus Microprogramming")
+	binary.LittleEndian.PutUint16(hdr[52:54], 100)
+	binary.LittleEndian.PutUint16(hdr[94:96], 1)
+	ent := make([]byte, 26)
+	ent[1] = '0'
+	binary.LittleEndian.PutUint32(ent[14:18], 128+26)
+	binary.LittleEndian.PutUint32(ent[18:22], uint32(len(payload)))
+	return append(append(hdr, ent...), payload...)
+}
+
+func buildGoldenPCXLib() []byte {
+	payload := []byte("PCXLIB")
+	hdr := make([]byte, 122)
+	copy(hdr[0:7], "pcxLib\x00")
+	binary.LittleEndian.PutUint16(hdr[60:62], 350)
+	ent := make([]byte, 84)
+	ent[0] = 0x01
+	ent[1] = '0'
+	binary.LittleEndian.PutUint32(ent[14:18], uint32(len(payload)))
+	return append(append(hdr, ent...), payload...)
+}
+
+func buildGoldenT64() []byte {
+	body := []byte("T64")
+	hdr := make([]byte, 64)
+	copy(hdr[0:32], "C64 tape image file")
+	binary.LittleEndian.PutUint16(hdr[32:34], 0x0100)
+	binary.LittleEndian.PutUint16(hdr[34:36], 1)
+	binary.LittleEndian.PutUint16(hdr[36:38], 1)
+	ent := make([]byte, 32)
+	ent[0] = 1
+	ent[1] = 0x82
+	binary.LittleEndian.PutUint16(ent[2:4], 0x0801)
+	binary.LittleEndian.PutUint16(ent[4:6], 0x0801+uint16(len(body)))
+	binary.LittleEndian.PutUint32(ent[8:12], 96)
+	for i := 16; i < 32; i++ {
+		ent[i] = ' '
+	}
+	ent[16] = '0'
+	return append(append(hdr, ent...), body...)
+}
+
+func buildGoldenPalmDB() []byte {
+	payload := []byte("PALMDB")
+	hdr := make([]byte, 78)
+	copy(hdr[0:32], "GoldenApp")
+	binary.BigEndian.PutUint16(hdr[32:34], 0x0001)
+	copy(hdr[60:64], "appl")
+	copy(hdr[64:68], "GOLD")
+	binary.BigEndian.PutUint16(hdr[76:78], 1)
+	rec := make([]byte, 10)
+	copy(rec[0:4], "code")
+	binary.BigEndian.PutUint16(rec[4:6], 1)
+	binary.BigEndian.PutUint32(rec[6:10], 88)
+	return append(append(hdr, rec...), payload...)
+}
+
+func buildGoldenNSA() []byte {
+	payload := []byte("NSA")
+	var out bytes.Buffer
+	_ = binary.Write(&out, binary.BigEndian, uint16(1))
+	_ = binary.Write(&out, binary.BigEndian, uint32(6+2+13))
+	out.WriteString("0\x00")
+	out.WriteByte(0) // store
+	_ = binary.Write(&out, binary.BigEndian, uint32(0))
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(payload)))
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(payload)))
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenMMFW() []byte {
+	payload := []byte("MMFW")
+	const dataStart = 81
+	out := make([]byte, dataStart+len(payload))
+	copy(out[0:16], "MMFW Sounds\x00\x00\x00\x00\x00")
+	out[16], out[17] = 'M', 'M'
+	binary.BigEndian.PutUint16(out[18:20], 1)
+	binary.BigEndian.PutUint16(out[30:32], 1)
+	binary.BigEndian.PutUint32(out[32:36], dataStart)
+	binary.BigEndian.PutUint32(out[36:40], uint32(dataStart+len(payload)))
+	out[42] = '0'
+	copy(out[dataStart:], payload)
+	return out
+}
+
+func buildGoldenDOSBackup() []byte {
+	hdr := make([]byte, 128)
+	hdr[0] = 0xFF
+	binary.LittleEndian.PutUint16(hdr[1:3], 1)
+	copy(hdr[5:], `\0`)
+	hdr[83] = 3
+	return append(hdr, []byte("DOSBACKUP")...)
+}
+
+func buildGoldenBZip() []byte {
+	return []byte{
+		0x42, 0x5a, 0x30, 0x31, 0x7f, 0xff, 0xff, 0xff, 0x60, 0x1c, 0x8d, 0x99,
+		0xd4, 0x7d, 0xe2, 0xdc, 0x4e, 0x6c, 0x95, 0x11, 0x80, 0x00,
+	}
+}
+
+func buildGoldenSIS() []byte {
+	payload := []byte("SIS")
+	nameBytes := []byte("0")
+	langsPtr := 64
+	namePos := 66
+	dataPos := 67
+	filesPtr := 70
+	var hdr [64]byte
+	binary.LittleEndian.PutUint32(hdr[0:4], 0x10001234)
+	binary.LittleEndian.PutUint32(hdr[4:8], 0x1000006D)
+	binary.LittleEndian.PutUint32(hdr[8:12], 0x10000419)
+	var even, odd [6]byte
+	for k := 0; k < 6; k++ {
+		even[k] = hdr[2*k]
+		odd[k] = hdr[2*k+1]
+	}
+	uid4 := (uint32(crc16.ChecksumXMODEM(odd[:])) << 16) | uint32(crc16.ChecksumXMODEM(even[:]))
+	binary.LittleEndian.PutUint32(hdr[12:16], uid4)
+	binary.LittleEndian.PutUint16(hdr[18:20], 1)
+	binary.LittleEndian.PutUint16(hdr[20:22], 1)
+	binary.LittleEndian.PutUint32(hdr[48:52], uint32(langsPtr))
+	binary.LittleEndian.PutUint32(hdr[52:56], uint32(filesPtr))
+	var out bytes.Buffer
+	out.Write(hdr[:])
+	out.Write([]byte{0x01, 0x00})
+	out.Write(nameBytes)
+	out.Write(payload)
+	for _, v := range []uint32{0, 0, 0, 1, uint32(namePos), 1, uint32(namePos), uint32(len(payload)), uint32(dataPos)} {
+		_ = binary.Write(&out, binary.LittleEndian, v)
+	}
+	return out.Bytes()
+}
+
+func buildGoldenInstArch() []byte {
+	comp := []byte{0x00, 0x04, 0x82, 0x24, 0x25, 0x8f, 0x80, 0x7f} // "AIAIAIAIAIAIA"
+	var out bytes.Buffer
+	var hdr [82]byte
+	copy(hdr[0:6], []byte{0x2A, 0xAB, 0x79, 0xD8, 0x00, 0x01})
+	binary.LittleEndian.PutUint16(hdr[78:80], 1)
+	out.Write(hdr[:])
+	// member hdr: 22 + 1 + 2 + 1 = 26 -> dataOff = 108
+	var mh [22]byte
+	binary.LittleEndian.PutUint32(mh[0:4], 108)
+	binary.LittleEndian.PutUint32(mh[4:8], uint32(len(comp)))
+	binary.LittleEndian.PutUint32(mh[8:12], 13)
+	binary.LittleEndian.PutUint16(mh[20:22], 1)
+	out.Write(mh[:])
+	out.WriteByte('0')
+	out.Write([]byte{1, 0, '0'})
+	out.Write(comp)
+	return out.Bytes()
+}
+
+func buildGoldenLGCompress() []byte {
+	// DCL binary-mode (0x00), 4 KiB dict (0x06), same stream encoding "AIAIAIAIAIAIA"
+	// Note: 0x06 uses 6 distance low bits vs 0x04's 4; emit literals for "AIAIAIAIAIAIA" + EOS.
+	payload := []byte("AIAIAIAIAIAIA")
+	var bits []byte
+	emit := func(val uint32, n int) {
+		for i := 0; i < n; i++ {
+			bits = append(bits, byte((val>>uint(i))&1))
+		}
+	}
+	for _, b := range payload {
+		emit(0, 1)
+		emit(uint32(b), 8)
+	}
+	emit(1, 1)
+	emit(0x00, 7)
+	emit(0xFF, 8)
+	for len(bits)%8 != 0 {
+		bits = append(bits, 0)
+	}
+	dclStream := []byte{0x00, 0x06}
+	for i := 0; i < len(bits); i += 8 {
+		var b byte
+		for j := 0; j < 8; j++ {
+			b |= bits[i+j] << uint(j)
+		}
+		dclStream = append(dclStream, b)
+	}
+	var hdr [8]byte
+	hdr[0], hdr[1] = 0xDA, 0xFA
+	hdr[2] = 't'
+	hdr[3] = 0x09
+	binary.LittleEndian.PutUint32(hdr[4:8], uint32(len(payload)))
+	return append(hdr[:], dclStream...)
+}
+
+func buildGoldenDskExpImage() []byte {
+	img := make([]byte, 40*2*9*512)
+	copy(img, []byte("DSKEXP"))
+	return img
+}
+
+func buildGoldenDskExp() []byte {
+	track := make([]byte, 9*512)
+	copy(track, []byte("DSKEXP"))
+	crc := uint32(0x0000059D)
+	tab := crc32.IEEETable
+	for _, b := range track {
+		crc = (crc >> 8) ^ tab[byte(crc)^b]
+	}
+	var hdr [512]byte
+	hdr[0], hdr[1] = 'A', 'S'
+	hdr[2], hdr[3], hdr[4] = 2, 0, ' '
+	hdr[5] = 3 // 360K
+	binary.LittleEndian.PutUint32(hdr[6:10], crc)
+	return append(hdr[:], track...)
+}
+
+func buildGoldenTPK() []byte {
+	payload := []byte("TPK")
+	var body bytes.Buffer
+	body.WriteString("-TK0-")
+	_ = binary.Write(&body, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&body, binary.LittleEndian, uint32(len(payload)))
+	body.Write([]byte{0, 0, 0, 0, 0x20, 0x00})
+	body.WriteString("0\x00")
+	b := body.Bytes()
+	var sum byte
+	for _, x := range b {
+		sum += x
+	}
+	out := append([]byte{byte(len(b) + 2), sum}, b...)
+	out = append(out, payload...)
+	return append(out, 0)
+}
+
+func buildGoldenZSQ() []byte {
+	payload := []byte("ZSQ")
+	var used [4096]bool
+	var next [4096]uint16
+	var root [256]uint16
+	for i := 0; i < 256; i++ {
+		local := uint64(uint16(0xFFFF+uint16(i)) | 0x0800)
+		idx := uint16(((local * local) >> 6) & 0x0FFF)
+		if !used[idx] {
+			used[idx] = true
+			root[i] = idx
+		} else {
+			for next[idx] != 0 {
+				idx = next[idx]
+			}
+			p := (idx + 101) & 0x0FFF
+			for used[p] {
+				p = (p + 1) & 0x0FFF
+			}
+			next[idx] = p
+			used[p] = true
+			root[i] = p
+		}
+	}
+	c0, c1, c2 := root['Z'], root['S'], root['Q']
+	comp := []byte{
+		byte(c0 >> 4),
+		byte((c0<<4)&0xF0) | byte(c1>>8),
+		byte(c1),
+		byte(c2 >> 4),
+		byte((c2 << 4) & 0xF0),
+	}
+	var out bytes.Buffer
+	out.WriteString("WACK")
+	_ = binary.Write(&out, binary.LittleEndian, crc16.Sum16(payload))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(6)) // 4B time + "0\0"
+	out.Write([]byte{0x51, 0x57, 0xA5, 0xA0})
+	out.WriteString("0\x00")
+	out.Write(comp)
+	return out.Bytes()
+}
+
+func buildGoldenZoomImage() []byte {
+	img := make([]byte, 80*2*11*512)
+	copy(img, []byte("ZOOM"))
+	return img
+}
+
+func buildGoldenZoom() []byte {
+	rawCRC32 := func(data []byte) uint32 {
+		tab := crc32.IEEETable
+		var c uint32
+		for _, b := range data {
+			c = (c >> 8) ^ tab[byte(c)^b]
+		}
+		return c
+	}
+	var out bytes.Buffer
+	var hdr [72]byte
+	copy(hdr[0:4], "ZOM5")
+	hdr[6], hdr[7] = 5, 1
+	out.Write(hdr[:])
+	_ = binary.Write(&out, binary.BigEndian, rawCRC32(hdr[:]))
+	sec0 := make([]byte, 512)
+	copy(sec0, []byte("ZOOM"))
+	var th [38]byte
+	th[0] = 0
+	th[1], th[2], th[3], th[4] = 0x7F, 0x7F, 0x7F, 0x7F
+	binary.BigEndian.PutUint32(th[6:10], 1)
+	binary.BigEndian.PutUint16(th[26:28], 512)
+	binary.BigEndian.PutUint16(th[30:32], 512)
+	binary.BigEndian.PutUint32(th[34:38], rawCRC32(sec0))
+	out.Write(th[:])
+	_ = binary.Write(&out, binary.BigEndian, rawCRC32(th[:]))
+	out.Write(sec0)
+	return out.Bytes()
+}
+
+func buildGoldenDiskDoubler() []byte {
+	payload := []byte("DISKDOUBLER")
+	var hdr [84]byte
+	binary.BigEndian.PutUint32(hdr[0:4], 0xABCD0054)
+	binary.BigEndian.PutUint32(hdr[4:8], uint32(len(payload)))
+	binary.BigEndian.PutUint32(hdr[8:12], uint32(len(payload)))
+	binary.BigEndian.PutUint16(hdr[82:84], crc16.ChecksumXMODEM(hdr[0:82]))
+	return append(hdr[:], payload...)
+}
+
+func buildGoldenNowCompress() []byte {
+	payload := []byte("NOWCOMPRESS")
+	hdrOff := uint32(134)
+	firstOff := hdrOff + 20
+	nextOff := firstOff + uint32(len(payload)) + 4
+	var out bytes.Buffer
+	var ahdr [24]byte
+	ahdr[0], ahdr[1] = 0x00, 0x02
+	binary.BigEndian.PutUint32(ahdr[8:12], 1)
+	out.Write(ahdr[:])
+	var ent [110]byte
+	ent[0] = 1
+	ent[1] = '0'
+	binary.BigEndian.PutUint32(ent[86:90], uint32(len(payload)))
+	binary.BigEndian.PutUint32(ent[98:102], hdrOff)
+	binary.BigEndian.PutUint32(ent[102:106], nextOff)
+	var sum uint32
+	for i := 0; i < 106; i++ {
+		sum += uint32(ent[i])
+	}
+	binary.BigEndian.PutUint32(ent[106:110], sum)
+	out.Write(ent[:])
+	var bhdr [20]byte
+	binary.BigEndian.PutUint32(bhdr[0:4], firstOff)
+	binary.BigEndian.PutUint32(bhdr[8:12], nextOff)
+	var bsum uint32
+	for i := 0; i < 16; i++ {
+		bsum += uint32(bhdr[i])
+	}
+	binary.BigEndian.PutUint32(bhdr[16:20], bsum)
+	out.Write(bhdr[:])
+	out.Write(payload)
+	out.Write([]byte{0, 0, 0, 0})
+	return out.Bytes()
+}
+
+func buildGoldenTPWM() []byte {
+	payload := []byte("TPWM")
+	var out bytes.Buffer
+	out.WriteString("TPWM")
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(payload)))
+	out.WriteByte(0x00)
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenMMCMP() []byte {
+	payload := []byte("MMCMP")
+	var csum uint32
+	for _, b := range payload {
+		csum ^= uint32(b)
+		csum = (csum << 1) | (csum >> 31)
+	}
+	var out bytes.Buffer
+	out.WriteString("ziRCONia")
+	_ = binary.Write(&out, binary.LittleEndian, uint16(14))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0x1310))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(24))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(28))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&out, binary.LittleEndian, csum)
+	_ = binary.Write(&out, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&out, binary.LittleEndian, uint32(len(payload)))
+	out.Write(payload)
+	return out.Bytes()
+}
+
+func buildGoldenPMC() []byte {
+	return []byte{
+		0x53, 0x46, 0x48, 0x44, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x06,
+		0xeb, 0x74, 0xf9, 0x3d, 0x60, 0x00,
+	}
+}
+
+func buildGoldenVic2() []byte {
+	var table [512]uint16
+	table[255] = 0
+	table[0] = 0x80FF
+	table[256] = 2
+	table[1] = 0x8000 | 'V'
+	table[257] = 0x8000 | '2'
+	var out bytes.Buffer
+	out.WriteString("Vic2")
+	_ = binary.Write(&out, binary.BigEndian, uint32(4))
+	_ = binary.Write(&out, binary.BigEndian, uint32(1028))
+	for i := 0; i < 512; i++ {
+		_ = binary.Write(&out, binary.BigEndian, table[i])
+	}
+	_ = binary.Write(&out, binary.BigEndian, uint32(0x1BA))
+	return out.Bytes()
+}
+
+func buildGoldenJAMPacker() []byte {
+	payload := []byte("JAM!")
+	var out bytes.Buffer
+	out.WriteString("LZW!")
+	_ = binary.Write(&out, binary.BigEndian, uint32(len(payload)))
+	_ = binary.Write(&out, binary.BigEndian, uint32(12+len(payload)+1))
+	out.Write(payload)
+	out.WriteByte(0xFF)
+	return out.Bytes()
+}
+
+func buildGoldenSpacemaker() []byte {
+	payload := []byte("0123456789ABCDEFGHIJKLMNO_SPACE!")
+	var buf [300]byte
+	copy(buf[0:10], []byte{0x9C, 0x55, 0x56, 0x8C, 0xCD, 0x83, 0xC5, 0x10, 0x8D, 0xB6})
+	binary.LittleEndian.PutUint16(buf[10:12], 3)
+	binary.LittleEndian.PutUint16(buf[14:16], 10)
+	copy(buf[18:25], "MEMORY$")
+	copy(buf[25:32], payload[25:32])
+	buf[32] = 7 << 2
+	copy(buf[33:58], payload[0:25])
+	binary.BigEndian.PutUint16(buf[58:60], 0x5751)
+	binary.BigEndian.PutUint16(buf[58+13:58+15], 0x8EC5)
+	d2 := 65
+	binary.BigEndian.PutUint32(buf[d2+26:d2+30], 0x8BC4050A)
+	binary.LittleEndian.PutUint16(buf[d2+114:d2+116], 2)
+	binary.LittleEndian.PutUint16(buf[d2+119:d2+121], 0)
+	binary.LittleEndian.PutUint16(buf[d2+123:d2+125], 1)
+	binary.LittleEndian.PutUint16(buf[d2+128:d2+130], 15)
+	return buf[:]
+}
+
+func buildGoldenEXEPACK() []byte {
+	const (
+		startCode   = 32
+		hdrPos      = 48
+		ep          = 64
+		decoderLen  = 270
+		relocPos    = ep + decoderLen
+		relocSize   = 32
+		totalSize   = relocPos + relocSize
+		exepackSize = totalSize - hdrPos
+	)
+	buf := make([]byte, totalSize)
+	binary.LittleEndian.PutUint16(buf[0:2], 0x5A4D)
+	binary.LittleEndian.PutUint16(buf[2:4], uint16(totalSize%512))
+	binary.LittleEndian.PutUint16(buf[4:6], uint16((totalSize+511)/512))
+	binary.LittleEndian.PutUint16(buf[8:10], startCode/16)
+	binary.LittleEndian.PutUint16(buf[12:14], 0xFFFF)
+	binary.LittleEndian.PutUint16(buf[16:18], 128)
+	binary.LittleEndian.PutUint16(buf[20:22], 16)
+	binary.LittleEndian.PutUint16(buf[22:24], 1)
+	binary.LittleEndian.PutUint16(buf[24:26], 28)
+	buf[44], buf[45], buf[46], buf[47] = 'E', 16, 0, 0xB1
+	binary.LittleEndian.PutUint16(buf[hdrPos+6:hdrPos+8], uint16(exepackSize))
+	binary.LittleEndian.PutUint16(buf[hdrPos+12:hdrPos+14], 1)
+	buf[ep-2], buf[ep-1] = 'R', 'B'
+	binary.LittleEndian.PutUint16(buf[ep+108:ep+110], uint16(decoderLen+16))
+	copy(buf[ep+110:ep+118], []byte{0x0E, 0x1F, 0x8B, 0x1E, 0x04, 0x00, 0xFC, 0x33})
+	copy(buf[ep+210:ep+217], []byte{0xCD, 0x21, 0xB8, 0xFF, 0x4C, 0xCD, 0x21})
+	return buf
+}
+
+func buildGoldenEXEPACKWant() []byte {
+	var out bytes.Buffer
+	const total = 32 + 16
+	// minMem = padTo((366-32) - 16, 16) / 16 = padTo(318, 16)/16 = 320/16 = 20
+	for _, w := range [14]uint16{0x5A4D, total, 1, 0, 2, 20, 0xFFFF, 0, 0, 0, 0, 0, 28, 0} {
+		_ = binary.Write(&out, binary.LittleEndian, w)
+	}
+	out.Write([]byte{0, 0, 0, 0})
+	out.Write(bytes.Repeat([]byte{'E'}, 16))
+	return out.Bytes()
+}
+
+func buildGoldenLZEXE() []byte {
+	// startCode=32, cmprCode=16 bytes at 32..48, ephdrPos=48 (regCS=1), ep=48+14=62 (regIP=14)
+	// field6=348 (reloc table at 48+344=392: 0x00, 0x01, 0x00 = end), totalSize = 400
+	const (
+		startCode = 32
+		ephdrPos  = 48
+		ep        = 62
+		totalSize = 400
+	)
+	buf := make([]byte, totalSize)
+	binary.LittleEndian.PutUint16(buf[0:2], 0x5A4D)
+	binary.LittleEndian.PutUint16(buf[2:4], uint16(totalSize%512))
+	binary.LittleEndian.PutUint16(buf[4:6], uint16((totalSize+511)/512))
+	binary.LittleEndian.PutUint16(buf[8:10], startCode/16)
+	binary.LittleEndian.PutUint16(buf[20:22], 14) // regIP
+	binary.LittleEndian.PutUint16(buf[22:24], 1)  // regCS
+	binary.LittleEndian.PutUint16(buf[24:26], 28)
+	// Compressed payload at 32..48: "LZEX" + EOF
+	copy(buf[32:], []byte{0x2F, 0x00, 'L', 'Z', 'E', 'X', 0x00, 0x00, 0x00})
+	// Private header at 48: cmprLenPara=1, field6=348
+	binary.LittleEndian.PutUint16(buf[ephdrPos+8:ephdrPos+10], 1)
+	binary.LittleEndian.PutUint16(buf[ephdrPos+12:ephdrPos+14], 348)
+	// Synthetic 64-byte CRC-matched v0.91 stub at ep=62
+	copy(buf[ep+28:ep+32], []byte{0x58, 0xC1, 0x86, 0x77})
+	copy(buf[ep+60:ep+64], []byte{0x73, 0xE3, 0x2B, 0x7E})
+	// Empty v0.91 reloc table at ephdrPos+344 = 392: 0x00 0x01 0x00
+	buf[ephdrPos+344] = 0x00
+	buf[ephdrPos+345] = 0x01
+	buf[ephdrPos+346] = 0x00
+	return buf
+}
+
+func buildGoldenLZEXEWant() []byte {
+	var out bytes.Buffer
+	const total = 32 + 4
+	for _, w := range [14]uint16{0x5A4D, total, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 28, 0} {
+		_ = binary.Write(&out, binary.LittleEndian, w)
+	}
+	out.Write([]byte{0, 0, 0, 0})
+	out.WriteString("LZEX")
+	return out.Bytes()
 }
 
 func buildGoldenYBS() []byte {
@@ -1962,16 +2896,16 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"abe", "acb", "ace", "afx", "ain", "akt", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
-		"arhangel", "arq", "arx", "asd", "atomik", "bar", "bga", "big", "binary2", "binhex", "binscii", "blakhole", "blink", "blorb", "bsa", "btoa", "bzip2", "c64arc", "c64lbr", "car", "caz",
-		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "cwf", "diet", "djarc", "dms", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hit", "hmm", "hpack", "hrx", "hyp", "imp", "imploder", "isz", "jar",
-		"jrc", "kgb", "lbr", "lhark", "lhwarp", "lif", "lim", "lob", "lynx", "lza", "lzip", "lzs", "lzs221", "lzw",
-		"lzx", "lzz", "macbinary", "mar", "mdcd", "mediapaq", "micrognosis", "mozmar", "mpc", "msa", "mscompress", "mszp", "mw", "nar", "npack",
-		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "pakleo", "paq", "pc64", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",
-		"red", "reduq", "rkv", "rnc", "rnca", "sar", "selectware", "semone", "shrink", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "sunpkg", "swag", "tar", "tc", "tnef", "tpac", "tsc", "ttcomp", "uc",
-		"uha", "uue", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "ybs", "yenc", "yz1", "zar", "zet",
-		"zip", "zoo", "zpk", "zpk2",
+		"abe", "acb", "ace", "adf", "afx", "ain", "akt", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar001", "ar7", "arcfs", "arg", "arh",
+		"arhangel", "arq", "artipack", "arx", "asd", "atomik", "atr", "bar", "bga", "big", "binary2", "binhex", "binscii", "blakhole", "blink", "blorb", "bsa", "btoa", "bzip", "bzip2", "c64arc", "c64lbr", "car", "caz",
+		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "cwf", "d64", "diet", "diskdoubler", "djarc", "dms", "dosbackup", "dskexp", "dwc", "dzip", "eaarch", "edipack", "egg", "eri",
+		"esp", "exepack", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gxlib", "gzip", "ha", "hap", "hit", "hmm", "hpack", "hrx", "hyp", "imp", "imploder", "instarch", "isz", "jampacker", "jar",
+		"jfx1", "jrc", "kgb", "lbr", "lgcompress", "lhark", "lhwarp", "lif", "lim", "lob", "lynx", "lza", "lzexe", "lzip", "lzs", "lzs221", "lzw",
+		"lzx", "lzz", "macbinary", "mar", "mdcd", "mediapaq", "micrognosis", "mmcmp", "mmfw", "mozmar", "mpc", "msa", "mscompress", "mszp", "mw", "nar", "nowcompress", "npack", "nsa",
+		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "pakleo", "palmdb", "paq", "pc64", "pcshrink", "pcxlib", "pft", "pma", "pmc", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",
+		"red", "reduq", "rkv", "rnc", "rnca", "sar", "selectware", "semone", "shrink", "sis", "siva", "sky", "spacemaker", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "stx", "sunpkg", "swag", "t64", "tar", "tc", "tlzrw1", "tnef", "tpac", "tpk", "tsc", "ttcomp", "turbopacker", "uc",
+		"uha", "uue", "vic2", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "ybs", "yenc", "yz1", "zar", "zet",
+		"zip", "zoo", "zoom", "zooz", "zpk", "zpk2", "zsq",
 	}
 	all := format.All()
 	if len(all) != len(want) {

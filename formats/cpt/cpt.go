@@ -480,6 +480,7 @@ type lzhReader struct {
 	pos        int
 	matchSrc   int
 	matchRem   int
+	blockSize  int
 	blockCount int
 	blockStart int
 	litCode    *cptPrefixCode
@@ -488,10 +489,14 @@ type lzhReader struct {
 	eof        bool
 }
 
-func newLZHReader(data []byte) *lzhReader {
+func newLZHReader(data []byte, blkSize int) *lzhReader {
+	if blkSize <= 0 {
+		blkSize = lzhBlockSize
+	}
 	return &lzhReader{
 		bs:         lzhBitStream{data: data},
-		blockCount: lzhBlockSize,
+		blockSize:  blkSize,
+		blockCount: blkSize,
 	}
 }
 
@@ -515,7 +520,7 @@ func (l *lzhReader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 
-		if l.blockCount >= lzhBlockSize {
+		if l.blockCount >= l.blockSize {
 			if l.blockStart > 0 {
 				l.bs.skipToByteBoundary()
 				skip := 2
@@ -585,6 +590,21 @@ func (l *lzhReader) Read(p []byte) (int, error) {
 	return out, nil
 }
 
+// DecodeBlock decompresses a Compact Pro RLE8182 or LZH+RLE8182 stream with
+// a caller-specified LZH block size (0x1fff0 for Compact Pro, 0xfff0 for DiskDoubler method 8).
+func DecodeBlock(raw []byte, origLen int64, useLZH bool, blkSize int) ([]byte, error) {
+	if origLen == 0 {
+		return []byte{}, nil
+	}
+	var src io.Reader
+	if useLZH {
+		src = newLZHReader(raw, blkSize)
+	} else {
+		src = bytes.NewReader(raw)
+	}
+	return decodeRLE8182(src, origLen)
+}
+
 func decodeFork(r io.ReaderAt, fileSize, offset, compLen, origLen int64, useLZH bool) ([]byte, error) {
 	if origLen == 0 {
 		return []byte{}, nil
@@ -593,13 +613,7 @@ func decodeFork(r io.ReaderAt, fileSize, offset, compLen, origLen int64, useLZH 
 	if err != nil {
 		return nil, err
 	}
-	var src io.Reader
-	if useLZH {
-		src = newLZHReader(raw)
-	} else {
-		src = bytes.NewReader(raw)
-	}
-	return decodeRLE8182(src, origLen)
+	return DecodeBlock(raw, origLen, useLZH, lzhBlockSize)
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

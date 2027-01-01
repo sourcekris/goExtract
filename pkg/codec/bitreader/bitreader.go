@@ -8,9 +8,10 @@ import (
 
 // MSBReader reads bits MSB-first (most significant bit of each byte first).
 type MSBReader struct {
-	br    *bufio.Reader
-	buf   uint64
-	nbits uint
+	br        *bufio.Reader
+	buf       uint64
+	nbits     uint
+	bytesRead int64
 }
 
 // NewMSB creates a new MSB-first bit reader over r.
@@ -28,10 +29,17 @@ func (m *MSBReader) fill(n uint) error {
 		if err != nil {
 			return err
 		}
+		m.bytesRead++
 		m.buf = (m.buf << 8) | uint64(b)
 		m.nbits += 8
 	}
 	return nil
+}
+
+// BytesConsumed returns the number of whole input bytes consumed by bit reads
+// so far (excluding full bytes that were buffered ahead without being read).
+func (m *MSBReader) BytesConsumed() int64 {
+	return m.bytesRead - int64(m.nbits/8)
 }
 
 // ReadBit reads a single bit (0 or 1).

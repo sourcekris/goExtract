@@ -35,7 +35,18 @@ type Match struct {
 
 func isRawStreamFormat(id string) bool {
 	switch id {
-	case "bzip2", "gzip", "compress", "xz", "lzip", "pack", "freeze", "diet":
+	case "bzip", "bzip2", "gzip", "compress", "xz", "lzip", "pack", "freeze", "diet",
+		"turbopacker", "pmc", "mmcmp", "vic2", "jampacker",
+		"spacemaker", "exepack", "lzexe",
+		"adf", "d64", "atr", "stx", "jfx1", "tlzrw1":
+		return true
+	}
+	return false
+}
+
+func isDOSExePacker(id string) bool {
+	switch id {
+	case "diet", "spacemaker", "exepack", "lzexe":
 		return true
 	}
 	return false
@@ -89,6 +100,8 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 
 	// Stage 1: Probe all registered native formats by content (filename-agnostic).
 	var best Match
+	var deferredExePacker Match
+	hasOverlay := len(offsets) > 1
 	registered := format.All()
 	for _, off := range offsets {
 		subSize := size - off
@@ -109,6 +122,24 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 			}
 			pr := f.Probe(sr, subSize)
 			if pr.Confidence <= format.ConfidenceNone {
+				continue
+			}
+			// When an executable has an overlay past end_of_dos_code, defer DOS EXE
+			// packers (DIET, LZEXE, EXEPACK, Spacemaker) so embedded SFX archive
+			// payloads (e.g. ARJ/LHA/ZIP/DiskExpress SFX whose stub is packed) win.
+			if off == 0 && hasOverlay && isDOSExePacker(f.ID()) {
+				if pr.Confidence > deferredExePacker.Confidence || deferredExePacker.Kind != KindNative {
+					deferredExePacker = Match{
+						Kind:       KindNative,
+						Format:     f,
+						ID:         f.ID(),
+						Name:       f.Name(),
+						Variant:    pr.Variant,
+						Confidence: pr.Confidence,
+						Source:     "probe",
+						DataOffset: 0,
+					}
+				}
 				continue
 			}
 			// Prefer higher confidence; on tie prefer offset 0 over SFX offset.
@@ -169,6 +200,12 @@ func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (M
 	}
 	if sysSFX, ok := detectSystemSFXFormat(r, size, offsets); ok {
 		return sysSFX, nil
+	}
+
+	// If no SFX archive was found in the overlay, fall back to any deferred DOS EXE packer.
+	if deferredExePacker.Kind == KindNative {
+		deferredExePacker.Inner = detectInnerLayer(r, size, deferredExePacker, 0)
+		return deferredExePacker, nil
 	}
 
 	// Stage 3: Broad fallback via sourcekris/idarc (190+ signatures, full-stream

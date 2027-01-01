@@ -161,6 +161,13 @@ func decodePosition(br *bitreader.MSBReader) (int, error) {
 // DecodeLH1 decompresses standard LHarc -lh1- (4 KiB LZSS + adaptive Huffman),
 // used by ARX and MicroFox PUT (-lZ1-).
 func DecodeLH1(r io.Reader, w io.Writer, origLen int64) error {
+	_, err := decodeLH1WithInit(r, w, origLen, false)
+	return err
+}
+
+// DecodeLH1Counted decompresses standard LHarc -lh1- and returns the exact
+// number of compressed input bytes consumed.
+func DecodeLH1Counted(r io.Reader, w io.Writer, origLen int64) (int64, error) {
 	return decodeLH1WithInit(r, w, origLen, false)
 }
 
@@ -168,10 +175,11 @@ func DecodeLH1(r io.Reader, w io.Writer, origLen int64) error {
 // Huffman where window [0..4035] is initialized to 0x20 spaces and [4036..4095]
 // to 0x00 zeroes, starting at position 4036), used by Amiga LhWarp and AmiPack.
 func DecodeLZHUF(r io.Reader, w io.Writer, origLen int64) error {
-	return decodeLH1WithInit(r, w, origLen, true)
+	_, err := decodeLH1WithInit(r, w, origLen, true)
+	return err
 }
 
-func decodeLH1WithInit(r io.Reader, w io.Writer, origLen int64, zeroTail bool) error {
+func decodeLH1WithInit(r io.Reader, w io.Writer, origLen int64, zeroTail bool) (int64, error) {
 	rb := ringbuf.New(4096, 0x20, w, origLen)
 	if zeroTail {
 		const startPos = 4096 - 60
@@ -189,22 +197,22 @@ func decodeLH1WithInit(r io.Reader, w io.Writer, origLen int64, zeroTail bool) e
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return err
+			return br.BytesConsumed(), err
 		}
 		if c < 256 {
 			if err := rb.WriteByte(byte(c)); err != nil {
-				return err
+				return br.BytesConsumed(), err
 			}
 			continue
 		}
 		dist, err := decodePosition(br)
 		if err != nil {
-			return err
+			return br.BytesConsumed(), err
 		}
 		length := c - 253
 		if err := rb.CopyFromDist(dist+1, length); err != nil {
-			return err
+			return br.BytesConsumed(), err
 		}
 	}
-	return nil
+	return br.BytesConsumed(), nil
 }

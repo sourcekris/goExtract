@@ -113,6 +113,24 @@ func parseHeader(r io.ReaderAt, size int64) (*dietHeader, error) {
 		h.dlzPosKnown = true
 		h.dlzPos = 65
 	case buf[0] == 'M' && buf[1] == 'Z' && size >= 128:
+		// Do not claim Disk Express self-extracting executables, which wrap an
+		// "AS" disk image overlay behind a DIET-compressed DOS stub.
+		lastPage := int64(binary.LittleEndian.Uint16(buf[2:4]))
+		pages := int64(binary.LittleEndian.Uint16(buf[4:6]))
+		if pages > 0 && lastPage <= 512 {
+			endDOS := pages * 512
+			if lastPage != 0 {
+				endDOS -= 512 - lastPage
+			}
+			if endDOS >= 64 && endDOS+4+514 <= size {
+				var ov [12]byte
+				if _, err := r.ReadAt(ov[:], endDOS+4); err == nil &&
+					ov[0] == 'A' && ov[1] == 'S' && (ov[2] == 1 || ov[2] == 2) &&
+					(ov[4] == ' ' || ov[4] == 'A' || ov[4] == 'a') {
+					return nil, fmt.Errorf("diet: Disk Express SFX overlay present")
+				}
+			}
+		}
 		hdrPar := int64(binary.LittleEndian.Uint16(buf[8:10]))
 		ip := int64(binary.LittleEndian.Uint16(buf[20:22]))
 		cs := int64(int16(binary.LittleEndian.Uint16(buf[22:24])))

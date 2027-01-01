@@ -280,7 +280,7 @@ func TestCompactProMultiBlockLZH(t *testing.T) {
 	}
 	expected.Write(tail)
 
-	got, err := decodeRLE8182(newLZHReader(bw.flush()), int64(expected.Len()))
+	got, err := decodeRLE8182(newLZHReader(bw.flush(), lzhBlockSize), int64(expected.Len()))
 	if err != nil {
 		t.Fatalf("multi-block LZH decode failed: %v", err)
 	}
