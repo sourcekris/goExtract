@@ -1745,7 +1745,7 @@ func TestAllRegisteredFormatsPresent(t *testing.T) {
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "mediapaq", "micrognosis", "mozmar", "mpc", "msa", "mscompress", "mszp", "mw", "nar", "npack",
 		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "paq", "pc64", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",
 		"red", "rkv", "rnc", "rnca", "sar", "selectware", "shrink", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "sunpkg", "swag", "tar", "tc", "tnef", "tpac", "tsc", "ttcomp", "uc",
-		"uha", "uue", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "yenc", "zar", "zet",
+		"uha", "uue", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "yenc", "yz1", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()

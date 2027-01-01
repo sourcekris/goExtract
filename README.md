@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (178 Formats)
+## Registered Native Formats (179 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -209,6 +209,7 @@ goextract formats
 | `xz` | XZ Compressed File (pure-Go LZMA2/Delta/x86 BCJ, single-step `.tar.xz`/`.txz`) | `.xz`, `.txz` | Content (`FD 37 7A 58 5A 00` + stream validation) |
 | `yac` | YAC Archive (Aleksandras Surna v1.02 BST-Huffman + LZ77 + match-history ring, auto-solid) | `.yac`, `.yc` | Content (`YC` + `A.Shurna` watermark & block CRC-16) |
 | `yenc` | yEnc Usenet Encoding (`=ybegin ... =yend` with size & IEEE CRC-32 verification) | `.yenc`, `.ync` | Content (`=ybegin ` header + `=yend ` trailer) |
+| `yz1` | DeepFreezer / Yamazaki Zipper (v1.00–v1.06 static Huffman + order-1 context-indexed LZ77, solid chunks & SFX) | `.yz1` | Content (`yz01` header + verified directory decompression & payload size sum) |
 | `zar` | Zip-Archiv (PKWARE DCL Implode) | `.zar` | Content (EOF `PT&` trailer + dir validation) |
 | `zet` | ZET Archive (v0.10 Store & 64 KiB LZ77+Huffman, normal & solid) | `.zet` | Content (`OZ` + chunk CRC-16 chain & `0xDE` EOF) |
 | `zip` | ZIP Archive (Go stdlib `archive/zip` + pure-Go Shrink, Implode, BZip2, LZMA; ZIP64, zipapps & ZIP SFX) | `.zip`, `.jar`, `.apk`, `.epub`, `.cbz`, `.xpi`, `.whl` | Content (EOCD + central directory validation) |
@@ -244,7 +245,7 @@ Run the unit test suite across all packages:
 go test ./...
 ```
 
-For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 178 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
+For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 179 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
 
 ## Adding a New Format
 

@@ -175,6 +175,7 @@ import (
 	_ "github.com/sourcekris/goExtract/formats/xz"
 	_ "github.com/sourcekris/goExtract/formats/yac"
 	_ "github.com/sourcekris/goExtract/formats/yenc"
+	_ "github.com/sourcekris/goExtract/formats/yz1"
 	_ "github.com/sourcekris/goExtract/formats/zar"
 	_ "github.com/sourcekris/goExtract/formats/zet"
 	_ "github.com/sourcekris/goExtract/formats/zip"

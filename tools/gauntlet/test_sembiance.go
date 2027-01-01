@@ -210,6 +210,7 @@ var sembianceDirToFormat = map[string]string{
 	"xz":                             "xz",
 	"yac":                            "yac",
 	"yacarchive":                     "yac",
+	"yamazakizipper":                 "yz1",
 	"yenc":                           "yenc",
 	"zar":                            "zar",
 	"zet":                            "zet",
