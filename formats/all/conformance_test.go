@@ -749,7 +749,232 @@ func buildGoldenFixtures(t *testing.T) []goldenFixture {
 			originalName: "mystery.bin",
 			wantFiles:    map[string]string{"0001_warcinfo.txt": "WARC"},
 		},
+		{
+			id:           "cwf",
+			data:         buildGoldenCWF(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "CWF"},
+		},
+		{
+			id:           "pakleo",
+			data:         buildGoldenPAKLEO(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "PAKLEO"},
+		},
+		{
+			id:           "djarc",
+			data:         buildGoldenDJArc(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "DJARC"},
+		},
+		{
+			id:           "reduq",
+			data:         buildGoldenReDuq(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "REDUQ"},
+		},
+		{
+			id:           "akt",
+			data:         buildGoldenAKT(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "AKT"},
+		},
+		{
+			id:           "hit",
+			data:         buildGoldenHIT(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "HIT"},
+		},
+		{
+			id:           "semone",
+			data:         buildGoldenSEMONE(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "SEMONE"},
+		},
+		{
+			id:           "ybs",
+			data:         buildGoldenYBS(),
+			originalName: "mystery.bin",
+			wantFiles:    map[string]string{"0": "YBS"},
+		},
 	}
+}
+
+func buildGoldenYBS() []byte {
+	payload := []byte("YBS")
+	// "YBS" + header bits 0x110001 (blockUnits=1, multiSubBlocks=1, bwtRev=1, e8e9=1)
+	var out []byte
+	out = append(out, 'Y', 'B', 'S', 0x01, 0x00, 0x11)
+	// File table: "0\0" + origSize(3) + atime + mtime + terminator(0)
+	out = append(out, '0', 0)
+	var u32 [4]byte
+	binary.LittleEndian.PutUint32(u32[:], uint32(len(payload)))
+	out = append(out, u32[:]...)
+	binary.LittleEndian.PutUint32(u32[:], 1700000000)
+	out = append(out, u32[:]...)
+	out = append(out, u32[:]...)
+	out = append(out, 0)
+	// Block header: full=1 (bit 0), dec==orig (bit 1), subLen=3 in bitlen(3)=2 bits (bits 2..3 = 0b11) => 0x0F
+	out = append(out, 0x0F)
+	// Sub-block header: stored=1 => 0x01
+	out = append(out, 0x01)
+	out = append(out, payload...)
+	binary.LittleEndian.PutUint32(u32[:], crc32.ChecksumIEEE(payload))
+	out = append(out, u32[:]...)
+	return out
+}
+
+func buildGoldenSEMONE() []byte {
+	payload := []byte("SEMONE")
+	var hdr [43]byte
+	copy(hdr[0:3], "SEM")
+	binary.LittleEndian.PutUint16(hdr[3:5], 10602)
+	crc := ^crc32.ChecksumIEEE(payload)
+	binary.LittleEndian.PutUint32(hdr[6:10], crc)
+	binary.LittleEndian.PutUint32(hdr[10:14], crc)
+	binary.LittleEndian.PutUint16(hdr[14:16], 1) // store
+	binary.LittleEndian.PutUint32(hdr[18:22], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[22:26], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[26:30], 0x58C5722A)
+	hdr[30] = 0x20
+	copy(hdr[31:43], "0           ")
+	x := crc ^ crc ^ 1 ^ 0 ^ uint32(len(payload)) ^ uint32(len(payload)) ^ 0x58C5722A ^ 0x20
+	for _, b := range hdr[31:43] {
+		x ^= uint32(b)
+	}
+	hdr[5] = byte(x) ^ byte(x>>8) ^ byte(x>>16) ^ byte(x>>24)
+	return append(hdr[:], payload...)
+}
+
+func buildGoldenHIT() []byte {
+	payload := []byte("HIT")
+	hdr := make([]byte, 26)
+	binary.LittleEndian.PutUint16(hdr[0:2], 26)
+	hdr[3] = 0x40 // CRC-32, Stored
+	hdr[4] = 0
+	binary.LittleEndian.PutUint32(hdr[5:9], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[9:13], uint32(len(payload)))
+	binary.LittleEndian.PutUint16(hdr[13:15], 0x6BAA)
+	binary.LittleEndian.PutUint16(hdr[15:17], 0x58CA)
+	binary.LittleEndian.PutUint16(hdr[17:19], 0x0020)
+	hdr[19] = 4
+	binary.LittleEndian.PutUint32(hdr[20:24], crc32.ChecksumIEEE(payload))
+	hdr[24] = 1
+	hdr[25] = '0'
+	sum := hdr[0] + hdr[1]
+	for i := 3; i < len(hdr); i++ {
+		sum += hdr[i]
+	}
+	hdr[2] = sum
+	var b bytes.Buffer
+	b.WriteString("UB")
+	b.Write(hdr)
+	b.Write(payload)
+	return b.Bytes()
+}
+
+func buildGoldenAKT() []byte {
+	payload := []byte("AKT")
+	var b bytes.Buffer
+	b.Write([]byte{'A', 'K', 'T', 9, 9, 0, 0, 0, 0})
+	b.WriteByte(0) // pathLen
+	var hdr [33]byte
+	hdr[0] = '0'
+	binary.LittleEndian.PutUint32(hdr[12:16], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[16:20], uint32(len(payload)))
+	binary.LittleEndian.PutUint32(hdr[20:24], crc32.ChecksumIEEE(payload))
+	binary.LittleEndian.PutUint16(hdr[24:26], 0xB54A)
+	binary.LittleEndian.PutUint16(hdr[26:28], 0x58FA)
+	hdr[28] = 0x20
+	hdr[29] = 0 // raw
+	b.Write(hdr[:])
+	b.Write(payload)
+	return b.Bytes()
+}
+
+func buildGoldenReDuq() []byte {
+	// Single-symbol or minimal 2-symbol? Let's encode "REDUQ" with freqs: R=1,E=1,D=1,U=1,Q=1.
+	// Tree build order (1-indexed):
+	// 1:'D'(1), 2:'E'(1), 3:'Q'(1), 4:'R'(1), 5:'U'(1)
+	// merge(1,2)->6(2), merge(3,4)->7(2), merge(5,6)->8(3), merge(7,8)->9(5)
+	// bit 1=left, bit 0=right:
+	// 'R' (4): 9->7(1)->4(0) => bits [1, 0]
+	// 'E' (2): 9->8(0)->6(0)->2(0) => bits [0, 0, 0]
+	// 'D' (1): 9->8(0)->6(0)->1(1) => bits [0, 0, 1]
+	// 'U' (5): 9->8(0)->5(1) => bits [0, 1]
+	// 'Q' (3): 9->7(1)->3(1) => bits [1, 1]
+	// Bitstream LSB-first: 1,0, 0,0,0, 0,0,1 | 0,1, 1,1
+	// byte 0 = b10000001 = 0x81, byte 1 = b00001110 = 0x0E
+	var b bytes.Buffer
+	b.WriteString("rdqx")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(0x3F8CCCCD)) // 1.1f
+	name := bytes.Repeat([]byte{' '}, 12)
+	name[0] = '0'
+	b.Write(name)
+	_ = binary.Write(&b, binary.LittleEndian, uint64(0x4014000000000000)) // 5.0
+	var freqs [256]byte
+	for _, ch := range []byte("REDUQ") {
+		freqs[ch] = 1
+	}
+	b.Write(freqs[:])
+	b.Write([]byte{0x81, 0x0E})
+	return b.Bytes()
+}
+
+func buildGoldenCWF() []byte {
+	var b bytes.Buffer
+	b.WriteString("FSJr")
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0)) // commentLen
+	_ = binary.Write(&b, binary.LittleEndian, uint32(0)) // nxtHdr
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0x5AD3))
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0x58CF))
+	_ = binary.Write(&b, binary.LittleEndian, uint32(3))
+	b.WriteString("0\x00")
+	b.WriteByte(0) // stored
+	b.WriteString("CWF")
+	return b.Bytes()
+}
+
+func buildGoldenPAKLEO() []byte {
+	payload := []byte("PAKLEO")
+	crc := ^crc32.Update(^uint32(0), crc32.IEEETable, payload)
+	var b bytes.Buffer
+	b.WriteString("LEOLZW - (c) Leonardus Leonardi 1993\x1a")
+	b.Write([]byte{0x25, 0x00})
+	b.WriteString("-ll0-")
+	_ = binary.Write(&b, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&b, binary.LittleEndian, uint32(len(payload)))
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0x6F3A))
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0x596E))
+	_ = binary.Write(&b, binary.LittleEndian, uint16(0x0020))
+	_ = binary.Write(&b, binary.LittleEndian, crc)
+	b.WriteByte(1)
+	b.WriteByte('0')
+	b.Write(payload)
+	return b.Bytes()
+}
+
+func buildGoldenDJArc() []byte {
+	payload := []byte("DJARC")
+	var comp bytes.Buffer
+	var chdr [32]byte
+	copy(chdr[0:8], "DJcomp\x00\x00")
+	chdr[8] = '0'
+	binary.LittleEndian.PutUint16(chdr[22:24], 0) // store
+	binary.LittleEndian.PutUint32(chdr[24:28], uint32(len(payload)))
+	comp.Write(chdr[:])
+	comp.Write(payload)
+
+	var b bytes.Buffer
+	b.WriteString("DJarc \x00\x00")
+	_ = binary.Write(&b, binary.LittleEndian, uint16(1))
+	var ent [21]byte
+	binary.LittleEndian.PutUint32(ent[0:4], 10+21)
+	binary.LittleEndian.PutUint32(ent[4:8], uint32(comp.Len()))
+	ent[8] = '0'
+	b.Write(ent[:])
+	b.Write(comp.Bytes())
+	return b.Bytes()
 }
 
 func buildGoldenSunBar() []byte {
@@ -1737,15 +1962,15 @@ func buildGoldenOS2Pack() []byte {
 
 func TestAllRegisteredFormatsPresent(t *testing.T) {
 	want := []string{
-		"abe", "acb", "ace", "afx", "ain", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
+		"abe", "acb", "ace", "afx", "ain", "akt", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
 		"arhangel", "arq", "arx", "asd", "atomik", "bar", "bga", "big", "binary2", "binhex", "binscii", "blakhole", "blink", "blorb", "bsa", "btoa", "bzip2", "c64arc", "c64lbr", "car", "caz",
-		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "diet", "dms", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hpack", "hrx", "hyp", "imp", "imploder", "isz", "jar",
+		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "cwf", "diet", "djarc", "dms", "dwc", "dzip", "edipack", "egg", "eri",
+		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hit", "hmm", "hpack", "hrx", "hyp", "imp", "imploder", "isz", "jar",
 		"jrc", "kgb", "lbr", "lhark", "lhwarp", "lif", "lim", "lob", "lynx", "lza", "lzip", "lzs", "lzs221", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "mediapaq", "micrognosis", "mozmar", "mpc", "msa", "mscompress", "mszp", "mw", "nar", "npack",
-		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "paq", "pc64", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",
-		"red", "rkv", "rnc", "rnca", "sar", "selectware", "shrink", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "sunpkg", "swag", "tar", "tc", "tnef", "tpac", "tsc", "ttcomp", "uc",
-		"uha", "uue", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "yenc", "yz1", "zar", "zet",
+		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "pakleo", "paq", "pc64", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",
+		"red", "reduq", "rkv", "rnc", "rnca", "sar", "selectware", "semone", "shrink", "siva", "sky", "spark", "squash", "squeeze", "sqx", "sqz", "stc", "stuffit", "sunpkg", "swag", "tar", "tc", "tnef", "tpac", "tsc", "ttcomp", "uc",
+		"uha", "uue", "wad", "warc", "wraptor", "wrp", "x", "xar", "xie", "xp3", "xpk", "xx34", "xxe", "xz", "yac", "ybs", "yenc", "yz1", "zar", "zet",
 		"zip", "zoo", "zpk", "zpk2",
 	}
 	all := format.All()

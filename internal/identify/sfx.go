@@ -119,6 +119,8 @@ var sfxNativeRules = []sfxNativeRule{
 	{fmtID: "lza", pattern: []byte{0x0c, 0x04, 0x0d, 'C', 'h', 'f', 'L', 'Z', '_', '2'}, delta: 0},
 	{fmtID: "arcfs", pattern: []byte("Archive\x00"), delta: 0},
 	{fmtID: "yz1", pattern: []byte("yz01"), delta: 0},
+	{fmtID: "cwf", pattern: []byte("FSJr"), delta: 0},
+	{fmtID: "pakleo", pattern: []byte("LEOLZW - (c) Leonardus Leonardi"), delta: 0},
 	{fmtID: "alz", pattern: []byte("ALZ\x01"), delta: 0},
 	{fmtID: "egg", pattern: []byte("EGGA"), delta: 0},
 }
