@@ -33,7 +33,7 @@ goextract extract -a -r -c -d ./out ./archives
 goextract formats
 ```
 
-## Registered Native Formats (177 Formats)
+## Registered Native Formats (178 Formats)
 
 | ID | Format | Extensions | Detection |
 |---|---|---|---|
@@ -107,6 +107,7 @@ goextract formats
 | `ha` | HA Archive (CPY, ASC, HSC order-4 PPM) | `.ha` | Content (`HA` + member table validation) |
 | `hap` | Hamarsoft HAP (Harald Feldmann v3.00 Store & Learned order-4 PPM) | `.hap` | Content (`\x913HF` header + `\x8EhJW` member chain) |
 | `hmm` | HMMSYS PackFile (prefix-compressed directory + raw payloads) | `.pak` | Content (`HMMSYS PackFile\n` + `0x1A` tag & dir validation) |
+| `hpack` | HPACK Archive (Peter Gutmann v0.78/v0.79 Store & LZA LZSS+order-1 arithmetic, block mode, subdirectories, signed trailers) | `.hpk` | Content (`HPAK` header + trailing `HPAK` + verified directory CRC-16/ARC) |
 | `hrx` | Human Readable Archive (HRX text container) | `.hrx` | Content (`<===>` boundary header + archive grammar) |
 | `hyp` | Hyper Archive (Sawatzki & Nischke v2.5/2.6 ST, HP, NM, QC, MC) | `.hyp` | Content (`0x1A` + method tag & entry chain validation) |
 | `imp` | Technelysium IMP Archive (v1.x Store, LZ77, LZ77+Delta, BWT+Range, multi-member) | `.imp` | Content (`IMP\n` + directory & CRC-32 validation) |
@@ -243,7 +244,7 @@ Run the unit test suite across all packages:
 go test ./...
 ```
 
-For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 177 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
+For end-to-end black-box testing (filename-blind identification, SHA-256 extraction verification across all 178 native formats, 81 subdirectory-verified formats, 17 real-tool SFX formats, Sembiance wild-corpus mirroring & evaluation, plus Zip-Slip, noise, corruption, and bomb controls), see [tools/gauntlet/README.md](tools/gauntlet/README.md).
 
 ## Adding a New Format
 

@@ -96,6 +96,7 @@ var sembianceDirToFormat = map[string]string{
 	"hap":                            "hap",
 	"hmmpackfilegamearchive":         "hmm",
 	"hmmsyspackfile":                 "hmm",
+	"hpack":                          "hpack",
 	"hrx":                            "hrx",
 	"hyper":                          "hyp",
 	"hyperarchive":                   "hyp",

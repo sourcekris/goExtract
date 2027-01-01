@@ -1740,7 +1740,7 @@ func TestAllRegisteredFormatsPresent(t *testing.T) {
 		"abe", "acb", "ace", "afx", "ain", "aldus", "allegro", "alz", "amg", "amipack", "aombar", "appledouble", "applesingle", "ar", "ar7", "arcfs", "arg", "arh",
 		"arhangel", "arq", "arx", "asd", "atomik", "bar", "bga", "big", "binary2", "binhex", "binscii", "blakhole", "blink", "blorb", "bsa", "btoa", "bzip2", "c64arc", "c64lbr", "car", "caz",
 		"cfl3", "cmz", "compact", "compress", "cork", "cpio", "cpmhuf", "cpt", "cpz", "crlzh", "crm", "cru", "crunch", "diet", "dms", "dwc", "dzip", "edipack", "egg", "eri",
-		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hrx", "hyp", "imp", "imploder", "isz", "jar",
+		"esp", "far", "fiz", "foxsqz", "freeze", "grp", "gsarc", "gzip", "ha", "hap", "hmm", "hpack", "hrx", "hyp", "imp", "imploder", "isz", "jar",
 		"jrc", "kgb", "lbr", "lhark", "lhwarp", "lif", "lim", "lob", "lynx", "lza", "lzip", "lzs", "lzs221", "lzw",
 		"lzx", "lzz", "macbinary", "mar", "mdcd", "mediapaq", "micrognosis", "mozmar", "mpc", "msa", "mscompress", "mszp", "mw", "nar", "npack",
 		"nsk", "nufx", "oberon", "os2pack", "pack", "packdev", "packdir", "packfire", "packice", "packit", "pak", "paq", "pc64", "pcshrink", "pft", "pma", "powerpacker", "put", "q", "qfc", "qip", "qrst", "qwk", "rarc", "rax",

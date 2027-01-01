@@ -73,6 +73,7 @@ import (
 	_ "github.com/sourcekris/goExtract/formats/ha"
 	_ "github.com/sourcekris/goExtract/formats/hap"
 	_ "github.com/sourcekris/goExtract/formats/hmm"
+	_ "github.com/sourcekris/goExtract/formats/hpack"
 	_ "github.com/sourcekris/goExtract/formats/hrx"
 	_ "github.com/sourcekris/goExtract/formats/hyp"
 	_ "github.com/sourcekris/goExtract/formats/imp"
