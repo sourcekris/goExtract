@@ -236,7 +236,8 @@ func decodeAll(r io.ReaderAt, size int64, extractData bool) ([]decodedFile, erro
 			if err != nil {
 				return nil, err
 			}
-			if _, err := archiveutil.CheckOutputSize(h.origLen, 0); err != nil {
+			capHint, err := archiveutil.CheckOutputSize(h.origLen, 0)
+			if err != nil {
 				return nil, fmt.Errorf("binscii: %w", err)
 			}
 			if h.segOff == 0 {
@@ -249,8 +250,8 @@ func decodeAll(r io.ReaderAt, size int64, extractData bool) ([]decodedFile, erro
 					modTime: h.modTime,
 				}
 				curBuf.Reset()
-				if extractData && h.origLen > 0 {
-					curBuf.Grow(int(h.origLen))
+				if extractData && capHint > 0 {
+					curBuf.Grow(capHint)
 				}
 				curWritten = 0
 			} else {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
@@ -174,7 +175,11 @@ func decodeMember(r io.ReaderAt, m zpkMember) ([]byte, error) {
 
 	var out bytes.Buffer
 	if m.origSize > 0 {
-		out.Grow(int(m.origSize))
+		capHint, err := archiveutil.CheckOutputSize(int64(m.origSize), 0)
+		if err != nil {
+			return nil, fmt.Errorf("zpk: %s: %w", m.name, err)
+		}
+		out.Grow(capHint)
 		sr := io.NewSectionReader(r, m.dataOff+4, int64(m.compSize-4))
 		if err := lzhuf.DecodeLH5x(sr, &out, int64(m.origSize), lzhuf.VariantLH5, 0x00, false); err != nil {
 			return nil, fmt.Errorf("zpk: decode %s: %w", m.name, err)

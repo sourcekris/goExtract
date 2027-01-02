@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -414,9 +415,13 @@ func resolveMaster(r io.ReaderAt, size int64, masters map[uint32]*masterEntry, i
 	if int64(m.offset) >= size {
 		return nil, errTruncated
 	}
+	capHint, err := archiveutil.CheckOutputSize(int64(m.size), 0)
+	if err != nil {
+		return nil, fmt.Errorf("uc: master %d: %w", id, err)
+	}
 	sr := io.NewSectionReader(r, int64(m.offset), size-int64(m.offset))
 	var out bytes.Buffer
-	out.Grow(int(m.size))
+	out.Grow(capHint)
 	if _, err := decompressUltra(m.method, m.masterID, parentData, sr, &out, uint32(m.size)); err != nil {
 		return nil, fmt.Errorf("uc: decompress master %d: %w", id, err)
 	}

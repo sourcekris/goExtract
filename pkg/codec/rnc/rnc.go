@@ -6,6 +6,7 @@ package rnc
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
@@ -159,6 +160,176 @@ func ParseHeader(data []byte, allowStore bool) (Header, error) {
 		h.HasCRC = true
 		if !verifiedPackedCRC {
 			if got := crc16.ChecksumARC(data[18 : 18+packedSize]); got != h.PackedCRC {
+				return Header{}, fmt.Errorf("rnc: packed CRC mismatch (got 0x%04x, want 0x%04x)", got, h.PackedCRC)
+			}
+		}
+	}
+	return h, nil
+}
+
+// streamCRC16ARC computes CRC-16/ARC over [off, off+length) in bounded 32 KiB chunks.
+func streamCRC16ARC(r io.ReaderAt, off, length int64) (uint16, error) {
+	var buf [32 * 1024]byte
+	var crc uint16
+	rem := length
+	pos := off
+	for rem > 0 {
+		n := int64(len(buf))
+		if rem < n {
+			n = rem
+		}
+		if _, err := r.ReadAt(buf[:n], pos); err != nil {
+			return 0, err
+		}
+		crc = crc16.UpdateARC(crc, buf[:n])
+		pos += n
+		rem -= n
+	}
+	return crc, nil
+}
+
+// ParseHeaderFromReader validates an RNC header directly from an io.ReaderAt
+// without reading the entire compressed payload into memory.
+func ParseHeaderFromReader(r io.ReaderAt, size int64, allowStore bool) (Header, error) {
+	if size < 8 {
+		return Header{}, fmt.Errorf("rnc: data too short")
+	}
+	headLen := int64(19)
+	if size < headLen {
+		headLen = size
+	}
+	var head [19]byte
+	if _, err := r.ReadAt(head[:headLen], 0); err != nil {
+		return Header{}, err
+	}
+	if head[0] == 'R' && head[1] == 'N' && head[2] == 'C' && head[3] == 0 {
+		if !allowStore {
+			return Header{}, fmt.Errorf("rnc: method 0 store only valid in RNCA")
+		}
+		rawSize := binary.BigEndian.Uint32(head[4:8])
+		if int64(8)+int64(rawSize) > size {
+			return Header{}, fmt.Errorf("rnc: truncated stored entry")
+		}
+		return Header{
+			Version:    VersionStore,
+			HeaderSize: 8,
+			RawSize:    rawSize,
+			PackedSize: rawSize,
+		}, nil
+	}
+
+	if size < 12 {
+		return Header{}, fmt.Errorf("rnc: header too short")
+	}
+	sig := string(head[0:4])
+	if sig != "RNC\x01" && sig != "RNC\x02" && sig != "...\x01" {
+		return Header{}, fmt.Errorf("rnc: invalid signature")
+	}
+	rawSize := binary.BigEndian.Uint32(head[4:8])
+	packedSize := binary.BigEndian.Uint32(head[8:12])
+	if rawSize == 0 || packedSize == 0 {
+		return Header{}, fmt.Errorf("rnc: zero size")
+	}
+	if _, err := archiveutil.CheckOutputSize(int64(rawSize), 0); err != nil {
+		return Header{}, err
+	}
+	if _, err := archiveutil.CheckOutputSize(int64(packedSize), 0); err != nil {
+		return Header{}, err
+	}
+
+	readByteAt := func(off int64) (byte, error) {
+		var b [1]byte
+		_, err := r.ReadAt(b[:], off)
+		return b[0], err
+	}
+
+	var ver Version
+	verifiedPackedCRC := false
+
+	switch sig {
+	case "RNC\x01":
+		if size <= 18 {
+			ver = Version1Old
+		} else if int64(packedSize)+11 >= size {
+			return Header{}, fmt.Errorf("rnc: packed size exceeds buffer")
+		} else {
+			newStart := head[18]
+			oldStart, err := readByteAt(int64(packedSize) + 11)
+			if err != nil {
+				return Header{}, err
+			}
+			if (oldStart & 0x80) == 0 {
+				ver = Version1New
+			} else if (newStart&3) != 0 || (newStart&0x7c) == 0 {
+				ver = Version1Old
+			} else if int64(packedSize)+18 <= size {
+				crcVal, err := streamCRC16ARC(r, 18, int64(packedSize))
+				if err == nil && crcVal == binary.BigEndian.Uint16(head[14:16]) {
+					ver = Version1New
+					verifiedPackedCRC = true
+				} else {
+					ver = Version1Old
+				}
+			} else {
+				ver = Version1Old
+			}
+		}
+	case "RNC\x02":
+		if size <= 18 {
+			ver = Version2Old
+		} else if int64(packedSize)+10 >= size {
+			return Header{}, fmt.Errorf("rnc: packed size exceeds buffer")
+		} else {
+			newStart := head[18]
+			oldStart, err := readByteAt(int64(packedSize) + 10)
+			if err != nil {
+				return Header{}, err
+			}
+			if (oldStart & 0x80) == 0 {
+				ver = Version2New
+			} else if (newStart & 0x30) == 0x30 {
+				ver = Version2Old
+			} else if int64(packedSize)+18 <= size {
+				crcVal, err := streamCRC16ARC(r, 18, int64(packedSize))
+				if err == nil && crcVal == binary.BigEndian.Uint16(head[14:16]) {
+					ver = Version2New
+					verifiedPackedCRC = true
+				} else {
+					ver = Version2Old
+				}
+			} else {
+				ver = Version2Old
+			}
+		}
+	case "...\x01":
+		ver = Version1New
+	}
+
+	hdrSize := 18
+	if ver == Version1Old || ver == Version2Old {
+		hdrSize = 12
+	}
+	if int64(hdrSize)+int64(packedSize) > size {
+		return Header{}, fmt.Errorf("rnc: truncated packed payload")
+	}
+
+	h := Header{
+		Version:    ver,
+		HeaderSize: hdrSize,
+		RawSize:    rawSize,
+		PackedSize: packedSize,
+	}
+	if hdrSize == 18 {
+		h.RawCRC = binary.BigEndian.Uint16(head[12:14])
+		h.PackedCRC = binary.BigEndian.Uint16(head[14:16])
+		h.Chunks = head[17]
+		h.HasCRC = true
+		if !verifiedPackedCRC {
+			got, err := streamCRC16ARC(r, 18, int64(packedSize))
+			if err != nil {
+				return Header{}, err
+			}
+			if got != h.PackedCRC {
 				return Header{}, fmt.Errorf("rnc: packed CRC mismatch (got 0x%04x, want 0x%04x)", got, h.PackedCRC)
 			}
 		}

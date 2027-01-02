@@ -69,7 +69,14 @@ func detectInnerLayer(r io.ReaderAt, size int64, outer Match, depth int) *Match 
 			return peekMacBinaryDataFork(sr, subSize, depth)
 		case "applesingle":
 			return peekAppleSingleDataFork(sr, subSize, depth)
-		case "binhex", "binscii", "btoa", "yenc", "xx34", "uue", "xxe", "pack", "freeze", "squeeze", "crunch", "crlzh", "mscompress", "mszp", "diet", "lzz", "squash", "ttcomp", "lzs221", "npack", "cork", "compact", "powerpacker", "rnc", "packice", "imploder", "crm", "atomik", "stc", "lob", "packfire", "xpk":
+		case "binhex", "binscii", "btoa", "yenc", "xx34", "uue", "xxe",
+			"pack", "freeze", "squeeze", "crunch", "crlzh", "mscompress", "mszp",
+			"diet", "lzz", "squash", "ttcomp", "lzs221", "npack", "cork", "compact",
+			"powerpacker", "rnc", "packice", "imploder", "crm", "atomik", "stc",
+			"lob", "packfire", "xpk",
+			"bzip", "lgcompress", "zsq", "turbopacker", "mmcmp", "pmc", "vic2",
+			"jampacker", "jfx1", "tlzrw1", "zooz", "diskdoubler",
+			"spacemaker", "exepack", "lzexe":
 			if outer.Format != nil && subSize <= layerMaxNativeExtract {
 				return peekNativeSingleWrapper(outer.Format, sr, subSize, depth)
 			}

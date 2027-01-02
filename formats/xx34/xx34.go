@@ -270,9 +270,13 @@ func decodeAll(r io.ReaderAt, size int64, extractData bool) ([]decodedFile, erro
 		}
 		var data []byte
 		if extractData {
+			capHint, err := archiveutil.CheckOutputSize(a.origSize, 0)
+			if err != nil {
+				return nil, fmt.Errorf("xx34: %s: %w", a.name, err)
+			}
 			var combined bytes.Buffer
-			if a.origSize > 0 {
-				combined.Grow(int(a.origSize))
+			if capHint > 0 {
+				combined.Grow(capHint)
 			}
 			for blk := 1; blk <= a.totalBlk; blk++ {
 				combined.Write(a.blocks[blk])

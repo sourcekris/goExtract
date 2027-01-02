@@ -59,6 +59,7 @@ func isDOSExePacker(id string) bool {
 //  3. Broad legacy signature fallback via github.com/sourcekris/idarc
 //  4. Extension fallback strictly for headerless registered formats (e.g. mw, lzw)
 func Identify(r io.ReaderAt, size int64, filePath string, forceFormat string) (Match, error) {
+	r = newCachedReaderAt(r, size)
 	if forceFormat != "" {
 		f, ok := format.ByID(forceFormat)
 		if !ok {

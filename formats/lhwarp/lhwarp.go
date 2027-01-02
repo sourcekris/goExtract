@@ -246,6 +246,10 @@ func decodeCyl(comp []byte, ce cylEntry) ([]byte, error) {
 	if ce.dataSize == 0 {
 		return make([]byte, rawCylBytes), nil
 	}
+	capHint, err := archiveutil.CheckOutputSize(int64(ce.dataSize), 0)
+	if err != nil {
+		return nil, fmt.Errorf("lhwarp: cyl %d: %w", ce.cyl, err)
+	}
 	var raw []byte
 	switch ce.method {
 	case methodStored:
@@ -255,14 +259,14 @@ func decodeCyl(comp []byte, ce cylEntry) ([]byte, error) {
 		raw = comp[:ce.dataSize]
 	case methodFreeze:
 		var out bytes.Buffer
-		out.Grow(int(ce.dataSize))
+		out.Grow(capHint)
 		if err := lzhuf.DecodeLZHUF(bytes.NewReader(comp), &out, int64(ce.dataSize)); err != nil {
 			return nil, err
 		}
 		raw = out.Bytes()
 	case methodVaporize:
 		var out bytes.Buffer
-		out.Grow(int(ce.dataSize))
+		out.Grow(capHint)
 		cfg := lzwstd.UnixCompressConfig(14, int64(ce.dataSize))
 		if err := lzwstd.Decode(bytes.NewReader(comp), &out, cfg); err != nil {
 			return nil, err

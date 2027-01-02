@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/dcl"
 	"github.com/sourcekris/goExtract/pkg/codec/lzwstd"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -476,24 +477,24 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 				}
 			}
 		} else if m.method == "Store" {
-			data = make([]byte, m.origSize)
-			if m.origSize > 0 {
-				if _, err := r.ReadAt(data, m.chunks[0].off); err != nil {
-					return fmt.Errorf("caz: read stored %s: %w", m.name, err)
-				}
+			data, err = archiveutil.ReadSlice(r, size, m.chunks[0].off, m.origSize)
+			if err != nil {
+				return fmt.Errorf("caz: read stored %s: %w", m.name, err)
 			}
 		} else {
+			capHint, err := archiveutil.CheckOutputSize(m.origSize, 0)
+			if err != nil {
+				return fmt.Errorf("caz: %s: %w", m.name, err)
+			}
 			var buf bytes.Buffer
-			buf.Grow(int(m.origSize))
+			buf.Grow(capHint)
 			for _, ch := range m.chunks {
 				if ch.raw {
-					rawBuf := make([]byte, ch.size)
-					if ch.size > 0 {
-						if _, err := r.ReadAt(rawBuf, ch.off); err != nil {
-							return fmt.Errorf("caz: read raw chunk %s: %w", m.name, err)
-						}
-						buf.Write(rawBuf)
+					rawBuf, err := archiveutil.ReadSlice(r, size, ch.off, ch.size)
+					if err != nil {
+						return fmt.Errorf("caz: read raw chunk %s: %w", m.name, err)
 					}
+					buf.Write(rawBuf)
 					continue
 				}
 				if err := decodeUnixCompressChunk(r, ch, &buf); err != nil {

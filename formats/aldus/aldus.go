@@ -207,12 +207,13 @@ func parseArchive(r io.ReaderAt, size int64) (*archive, error) {
 }
 
 func decompressFork(r io.ReaderAt, fmtCode int, fk *forkData) ([]byte, error) {
-	if _, err := archiveutil.CheckOutputSize(fk.origLen, 0); err != nil {
+	capHint, err := archiveutil.CheckOutputSize(fk.origLen, 0)
+	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
-	if fk.origLen > 0 {
-		out.Grow(int(fk.origLen))
+	if capHint > 0 {
+		out.Grow(capHint)
 	}
 	for i, seg := range fk.segs {
 		sr := io.NewSectionReader(r, seg.cmprPos, seg.cmprLen)

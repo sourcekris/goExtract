@@ -372,6 +372,10 @@ func decodeMember(comp []byte, m member) ([]byte, error) {
 	if m.origSize == 0 {
 		return nil, nil
 	}
+	capHint, err := archiveutil.CheckOutputSize(m.origSize, 0)
+	if err != nil {
+		return nil, fmt.Errorf("amipack: %q: %w", m.name, err)
+	}
 	switch m.crunchType {
 	case 0:
 		if int64(len(comp)) < m.origSize {
@@ -382,7 +386,7 @@ func decodeMember(comp []byte, m member) ([]byte, error) {
 		return decodeAMPK1(comp, int(m.origSize))
 	case 2:
 		var out bytes.Buffer
-		out.Grow(int(m.origSize))
+		out.Grow(capHint)
 		if err := lzhuf.DecodeAFX(bytes.NewReader(comp), &out, m.origSize); err != nil {
 			return nil, err
 		}
@@ -392,7 +396,7 @@ func decodeMember(comp []byte, m member) ([]byte, error) {
 		return out.Bytes(), nil
 	case 3:
 		var out bytes.Buffer
-		out.Grow(int(m.origSize))
+		out.Grow(capHint)
 		if err := lzhuf.DecodeLZHUF(bytes.NewReader(comp), &out, m.origSize); err != nil {
 			return nil, err
 		}

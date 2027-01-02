@@ -36,6 +36,8 @@ func TestSanitizePath(t *testing.T) {
 		{raw: "file.txt.", wantRel: "file.txt"},
 		{raw: "sub /file.txt ", wantRel: filepath.Join("sub", "file.txt")},
 		{raw: "CON .", wantRel: "_CON"},
+		{raw: "c1csi\u009b31mred.txt", wantRel: "c1csi_31mred.txt"},
+		{raw: "c1nel\u0085line.txt", wantRel: "c1nel_line.txt"},
 	}
 
 	for _, tc := range validCases {
@@ -67,6 +69,8 @@ func TestSanitizePath(t *testing.T) {
 		"crlf\r\nfake.txt",
 		"tab\tname.txt",
 		"del\x7fname.txt",
+		"bidi\u202egnp.exe",
+		"bidi\u2066iso.txt",
 		"file.txt:ads",
 		"dir:ads/file.txt",
 	}
@@ -226,6 +230,9 @@ func TestSafeSinkRejectsSymlinkTraversal(t *testing.T) {
 func TestSafeSinkExtractionLimitsAndDisplaySanitization(t *testing.T) {
 	if got := SafeDisplayName("\x1b]0;pwn\x07ok\r\n"); got != "?]0;pwn?ok??" {
 		t.Fatalf("SafeDisplayName = %q", got)
+	}
+	if got := SafeDisplayName("a\u009b31mb\u202ec"); got != "a?31mb?c" {
+		t.Fatalf("SafeDisplayName(C1/BiDi) = %q", got)
 	}
 	if got := format.DeriveSingleFileName("...lzw", []string{"lzw"}); got == ".." || got == "." {
 		t.Fatalf("DeriveSingleFileName returned unsafe %q", got)

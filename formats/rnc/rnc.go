@@ -45,19 +45,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 	if size < 12 || size > archiveutil.DefaultMaxMemberBytes {
 		return format.ProbeResult{}
 	}
-	var sig [4]byte
-	if _, err := r.ReadAt(sig[:], 0); err != nil {
-		return format.ProbeResult{}
-	}
-	s := string(sig[:])
-	if s != "RNC\x01" && s != "RNC\x02" && s != "...\x01" {
-		return format.ProbeResult{}
-	}
-	data, err := archiveutil.ReadSlice(r, size, 0, size)
-	if err != nil {
-		return format.ProbeResult{}
-	}
-	hdr, err := rncdec.ParseHeader(data, false)
+	hdr, err := rncdec.ParseHeaderFromReader(r, size, false)
 	if err != nil {
 		return format.ProbeResult{}
 	}
@@ -68,11 +56,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {
-	data, err := archiveutil.ReadSlice(r, size, 0, size)
-	if err != nil {
-		return nil, err
-	}
-	hdr, err := rncdec.ParseHeader(data, false)
+	hdr, err := rncdec.ParseHeaderFromReader(r, size, false)
 	if err != nil {
 		return nil, err
 	}

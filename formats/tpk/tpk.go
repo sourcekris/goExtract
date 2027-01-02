@@ -202,8 +202,12 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			if lzhOrig != m.origSize {
 				return fmt.Errorf("tpk: member %q -TK1- size mismatch (%d != %d)", m.name, lzhOrig, m.origSize)
 			}
+			capHint, err := archiveutil.CheckOutputSize(m.origSize, 0)
+			if err != nil {
+				return fmt.Errorf("tpk: member %q: %w", m.name, err)
+			}
 			var buf bytes.Buffer
-			buf.Grow(int(m.origSize))
+			buf.Grow(capHint)
 			if err := lzhuf.DecodeLH1(bytes.NewReader(raw[4:]), &buf, m.origSize); err != nil {
 				return fmt.Errorf("tpk: decompress %q: %w", m.name, err)
 			}

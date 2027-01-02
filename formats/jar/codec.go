@@ -356,11 +356,12 @@ func decodeLZHUF(src []byte) ([]byte, error) {
 	if origSize == 0 {
 		return []byte{}, nil
 	}
-	if origSize > maxDecompSize {
-		return nil, fmt.Errorf("jar: lzhuf: output size %d exceeds limit", origSize)
+	capHint, err := archiveutil.CheckOutputSize(origSize, maxDecompSize)
+	if err != nil {
+		return nil, fmt.Errorf("jar: lzhuf: %w", err)
 	}
 	var out bytes.Buffer
-	out.Grow(int(origSize))
+	out.Grow(capHint)
 	if err := lzhuf.DecodeLH1(bytes.NewReader(src[6:]), &out, origSize); err != nil {
 		return nil, fmt.Errorf("jar: lzhuf: %w", err)
 	}

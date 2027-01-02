@@ -300,7 +300,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			}
 			continue
 		}
-		if _, err := archiveutil.CheckOutputSize(it.origLen, 0); err != nil {
+		capHint, err := archiveutil.CheckOutputSize(it.origLen, 0)
+		if err != nil {
 			return fmt.Errorf("packdir: %s: %w", it.name, err)
 		}
 		comp, err := archiveutil.ReadSlice(r, size, it.cmprPos, it.cmprLen)
@@ -314,8 +315,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			cfg := lzwstd.ZooLZDConfig(it.origLen)
 			cfg.MaxBits = maxBits
 			var buf bytes.Buffer
-			if it.origLen > 0 {
-				buf.Grow(int(it.origLen))
+			if capHint > 0 {
+				buf.Grow(capHint)
 			}
 			if err := lzwstd.Decode(bytes.NewReader(comp), &buf, cfg); err != nil {
 				return fmt.Errorf("packdir: %s: lzw decode: %w", it.name, err)

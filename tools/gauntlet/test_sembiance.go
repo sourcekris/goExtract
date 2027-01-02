@@ -230,6 +230,7 @@ var sembianceDirToFormat = map[string]string{
 	"uuencode":                       "uue",
 	"vic2huffman":                    "vic2",
 	"wad":                            "wad",
+	"wad2gamearchive":                "wad",
 	"warc":                           "warc",
 	"wraptor":                        "wraptor",
 	"wrp":                            "wrp",

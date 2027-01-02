@@ -332,8 +332,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		if streamSize < 6 {
 			return errors.New("imp: solid stream truncated")
 		}
-		packed := make([]byte, streamSize)
-		if _, err := r.ReadAt(packed, base); err != nil {
+		packed, err := archiveutil.ReadSlice(r, size, base, streamSize)
+		if err != nil {
 			return err
 		}
 
@@ -346,7 +346,10 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 					return fmt.Errorf("imp: read in-stream header for %s: %w", m.name, err)
 				}
 				skip := int64(binary.LittleEndian.Uint16(head[4:6]))
-				plain = make([]byte, m.origSize)
+				plain, err = archiveutil.AllocOutput(m.origSize)
+				if err != nil {
+					return fmt.Errorf("imp: %s: %w", m.name, err)
+				}
 				if err := st.readRange(m.streamOffset+11+skip, plain); err != nil {
 					return fmt.Errorf("imp: decode %s: %w", m.name, err)
 				}

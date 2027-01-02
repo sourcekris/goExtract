@@ -36,7 +36,6 @@ var idarcSystemMeta = map[idarc.ArchiveType]systemFormatMeta{
 	idarc.ZPAQ:              {id: "zpaq", name: "ZPAQ"},
 	idarc.PAR2:              {id: "par2", name: "PAR2 Recovery Volume"},
 	idarc.ARJ:               {id: "arj", name: "ARJ"},
-	idarc.BZip:              {id: "bzip", name: "BZip"},
 	idarc.WIM:               {id: "wim", name: "Windows Imaging Format (WIM)"},
 	idarc.SquashFS:          {id: "squashfs", name: "SquashFS"},
 	idarc.CramFS:            {id: "cramfs", name: "Linux CramFS"},

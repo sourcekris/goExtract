@@ -120,13 +120,14 @@ func decodeYEnc(r io.ReaderAt, size int64) (*yHeader, []byte, error) {
 			break
 		}
 	}
-	if _, err := archiveutil.CheckOutputSize(hdr.origSize, 0); err != nil {
+	capHint, err := archiveutil.CheckOutputSize(hdr.origSize, 0)
+	if err != nil {
 		return nil, nil, fmt.Errorf("yenc: %w", err)
 	}
 
 	var out bytes.Buffer
-	if hdr.origSize > 0 && !hdr.isPart {
-		out.Grow(int(hdr.origSize))
+	if capHint > 0 && !hdr.isPart {
+		out.Grow(capHint)
 	}
 
 	var endLine []byte

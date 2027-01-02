@@ -144,13 +144,26 @@ func (s *SafeSink) effectiveMaxEntries() int {
 	return s.MaxEntries
 }
 
-// SafeDisplayName strips ASCII control characters (including ANSI escapes and CR/LF)
-// from untrusted archive names before printing them to a terminal or log stream.
+func isBiDiControlRune(r rune) bool {
+	return (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0x061C || r == 0x200E || r == 0x200F
+}
+
+func isC1ControlRune(r rune) bool {
+	return r >= 0x80 && r <= 0x9F
+}
+
+func isUnsafeControlRune(r rune) bool {
+	return r < 0x20 || r == 0x7F || isC1ControlRune(r) || isBiDiControlRune(r)
+}
+
+// SafeDisplayName strips ASCII C0, Unicode C1 control characters (including ANSI/CSI
+// escapes and CR/LF), and BiDi override runes from untrusted archive names before
+// printing them to a terminal or log stream.
 func SafeDisplayName(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		if r < 0x20 || r == 0x7F {
+		if isUnsafeControlRune(r) {
 			b.WriteByte('?')
 		} else {
 			b.WriteRune(r)
@@ -185,10 +198,20 @@ func SanitizeRelPath(rawName string, flatten bool) (string, error) {
 		if r == '\x00' {
 			return "", fmt.Errorf("%w: contains null byte", ErrPathTraversal)
 		}
-		if r < 0x20 || r == 0x7F {
-			return "", fmt.Errorf("%w: contains control character", ErrPathTraversal)
+		if r < 0x20 || r == 0x7F || isBiDiControlRune(r) {
+			return "", fmt.Errorf("%w: contains unsafe control or bidi character", ErrPathTraversal)
 		}
 	}
+
+	// Sanitize C1 control runes (U+0080..U+009F, including 8-bit CSI U+009B) to '_'
+	// so terminal escapes never land on disk while legacy Latin-1-widened Shift-JIS/MacRoman
+	// retro archive names remain extractable.
+	rawName = strings.Map(func(r rune) rune {
+		if isC1ControlRune(r) {
+			return '_'
+		}
+		return r
+	}, rawName)
 
 	// Normalize DOS/Windows separators to forward slashes first.
 	normalized := strings.ReplaceAll(rawName, "\\", "/")

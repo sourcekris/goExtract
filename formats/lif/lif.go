@@ -179,7 +179,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		return err
 	}
 	for _, m := range members {
-		if _, err := archiveutil.CheckOutputSize(m.origLen, 0); err != nil {
+		capHint, err := archiveutil.CheckOutputSize(m.origLen, 0)
+		if err != nil {
 			return fmt.Errorf("lif: %s: %w", m.name, err)
 		}
 		comp, err := archiveutil.ReadSlice(r, size, m.cmprPos, m.cmprLen)
@@ -195,8 +196,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 			raw = comp
 		case 2, 9:
 			var buf bytes.Buffer
-			if m.origLen > 0 {
-				buf.Grow(int(m.origLen))
+			if capHint > 0 {
+				buf.Grow(capHint)
 			}
 			if err := lzwstd.Decode(bytes.NewReader(comp), &buf, lzwstd.ZooLZDConfig(m.origLen)); err != nil {
 				return fmt.Errorf("lif: %s: lzw decode: %w", m.name, err)

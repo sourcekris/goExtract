@@ -3,6 +3,7 @@
 package compact
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"io"
@@ -190,40 +191,45 @@ func (d *dynHuff) addCode() error {
 	return nil
 }
 
-type msbReader struct {
-	src      []byte
-	pos      int
+type streamMSBReader struct {
+	br       *bufio.Reader
 	bitBuf   uint32
 	bitCount uint
 }
 
-func (m *msbReader) readBits(n uint) (uint32, error) {
+func (m *streamMSBReader) readBits(n uint) (uint32, error) {
 	for m.bitCount < n {
-		if m.pos >= len(m.src) {
+		b, err := m.br.ReadByte()
+		if err != nil {
 			return 0, fmt.Errorf("compact: unexpected EOF")
 		}
-		m.bitBuf = (m.bitBuf << 8) | uint32(m.src[m.pos])
-		m.pos++
+		m.bitBuf = (m.bitBuf << 8) | uint32(b)
 		m.bitCount += 8
 	}
 	m.bitCount -= n
 	return (m.bitBuf >> m.bitCount) & ((1 << n) - 1), nil
 }
 
-func decodeStream(src []byte, maxOut int64) ([]byte, error) {
-	if len(src) < 3 {
-		return nil, fmt.Errorf("compact: stream too short")
-	}
-	if src[0] != 0xff || src[1] != 0x1f {
-		return nil, fmt.Errorf("compact: invalid magic")
-	}
+func decodeFromReader(r io.Reader, dst io.Writer, maxOut int64) (int64, error) {
 	if maxOut <= 0 {
 		maxOut = archiveutil.DefaultMaxMemberBytes
 	}
+	br := bufio.NewReaderSize(r, 4096)
+	b0, err := br.ReadByte()
+	if err != nil {
+		return 0, fmt.Errorf("compact: stream too short")
+	}
+	b1, err := br.ReadByte()
+	if err != nil {
+		return 0, fmt.Errorf("compact: stream too short")
+	}
+	if b0 != 0xff || b1 != 0x1f {
+		return 0, fmt.Errorf("compact: invalid magic")
+	}
 
-	br := &msbReader{src: src[2:]}
+	mr := &streamMSBReader{br: br}
 	readBit := func() (uint32, error) {
-		b, err := br.readBits(1)
+		b, err := mr.readBits(1)
 		return b ^ 1, err
 	}
 
@@ -231,38 +237,54 @@ func decodeStream(src []byte, maxOut int64) ([]byte, error) {
 	var mapper [maxSymCount]uint16
 	mapper[0] = symEOF
 	mapper[1] = symNewChar
-	firstByte, err := br.readBits(8)
+	firstByte, err := mr.readBits(8)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	mapper[2] = uint16(firstByte)
 	codeCount := uint32(3)
 
-	var out bytes.Buffer
-	out.WriteByte(byte(firstByte))
+	var written int64
+	var one [1]byte
+	emit := func(b byte) error {
+		if written+1 > maxOut {
+			return fmt.Errorf("compact: output exceeds safety limit")
+		}
+		if dst != nil {
+			one[0] = b
+			if _, err := dst.Write(one[:]); err != nil {
+				return err
+			}
+		}
+		written++
+		return nil
+	}
+	if err := emit(byte(firstByte)); err != nil {
+		return written, err
+	}
 
 	for {
 		code, err := dec.decode(readBit)
 		if err != nil {
-			return nil, err
+			return written, err
 		}
 		if err := dec.update(code); err != nil {
-			return nil, err
+			return written, err
 		}
 		sym := mapper[code]
 		if sym == symNewChar {
 			if codeCount >= maxSymCount {
-				return nil, fmt.Errorf("compact: too many distinct symbols")
+				return written, fmt.Errorf("compact: too many distinct symbols")
 			}
 			if err := dec.addCode(); err != nil {
-				return nil, err
+				return written, err
 			}
 			if err := dec.update(codeCount); err != nil {
-				return nil, err
+				return written, err
 			}
-			b, err := br.readBits(8)
+			b, err := mr.readBits(8)
 			if err != nil {
-				return nil, err
+				return written, err
 			}
 			mapper[codeCount] = uint16(b)
 			codeCount++
@@ -270,16 +292,18 @@ func decodeStream(src []byte, maxOut int64) ([]byte, error) {
 		} else if sym == symEOF {
 			break
 		}
-		if int64(out.Len())+1 > maxOut {
-			return nil, fmt.Errorf("compact: output exceeds safety limit")
+		if err := emit(byte(sym)); err != nil {
+			return written, err
 		}
-		out.WriteByte(byte(sym))
 	}
 
-	if br.pos != len(br.src) {
-		return nil, fmt.Errorf("compact: trailing data (%d unconsumed bytes)", len(br.src)-br.pos)
+	// Ensure no unconsumed trailing bytes remain.
+	if _, err := br.ReadByte(); err == nil {
+		return written, fmt.Errorf("compact: trailing data after EOF symbol")
+	} else if err != io.EOF {
+		return written, err
 	}
-	return out.Bytes(), nil
+	return written, nil
 }
 
 func outputName(origName string) string {
@@ -307,47 +331,36 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 	if head[0] != 0xff || head[1] != 0x1f {
 		return format.ProbeResult{}
 	}
-	src, err := archiveutil.ReadSlice(r, size, 0, size)
-	if err != nil {
-		return format.ProbeResult{}
-	}
-	out, err := decodeStream(src, probeMaxLen)
-	if err != nil || len(out) == 0 {
+	n, err := decodeFromReader(io.NewSectionReader(r, 0, size), nil, probeMaxLen)
+	if err != nil || n == 0 {
 		return format.ProbeResult{}
 	}
 	return format.ProbeResult{Confidence: format.ConfidenceExact}
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {
-	src, err := archiveutil.ReadSlice(r, size, 0, size)
-	if err != nil {
-		return nil, err
-	}
-	out, err := decodeStream(src, 0)
+	n, err := decodeFromReader(io.NewSectionReader(r, 0, size), nil, 0)
 	if err != nil {
 		return nil, err
 	}
 	return []format.Entry{{
 		Name:           outputName(opts.OriginalName),
-		Size:           int64(len(out)),
+		Size:           n,
 		CompressedSize: size - 2,
 		Method:         "Adaptive-Huffman",
 	}}, nil
 }
 
 func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts format.ExtractOptions) error {
-	src, err := archiveutil.ReadSlice(r, size, 0, size)
-	if err != nil {
-		return err
-	}
-	out, err := decodeStream(src, 0)
+	var out bytes.Buffer
+	n, err := decodeFromReader(io.NewSectionReader(r, 0, size), &out, 0)
 	if err != nil {
 		return err
 	}
 	return sink.WriteEntry(format.Entry{
 		Name:           outputName(opts.OriginalName),
-		Size:           int64(len(out)),
+		Size:           n,
 		CompressedSize: size - 2,
 		Method:         "Adaptive-Huffman",
-	}, bytes.NewReader(out))
+	}, bytes.NewReader(out.Bytes()))
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -90,8 +91,11 @@ func parseArchive(r io.ReaderAt, size int64) ([]cruEntry, error) {
 	}
 	paths := make([]string, 0, numPaths)
 	if numPaths > 0 && dirEnd < size {
-		tail := make([]byte, size-dirEnd)
-		if _, err := r.ReadAt(tail, dirEnd); err == nil {
+		tailLen := size - dirEnd
+		if maxTail := int64(numPaths) * 261; tailLen > maxTail {
+			tailLen = maxTail
+		}
+		if tail, err := archiveutil.ReadSlice(r, size, dirEnd, tailLen); err == nil {
 			p := 0
 			for i := 0; i < numPaths && p < len(tail); i++ {
 				nul := bytes.IndexByte(tail[p:], 0)
@@ -107,11 +111,9 @@ func parseArchive(r io.ReaderAt, size int64) ([]cruEntry, error) {
 	}
 
 	isIndexOnly := dirPos == headerLen
-	dirRaw := make([]byte, int64(numFiles)*dirEntryLen)
-	if len(dirRaw) > 0 {
-		if _, err := r.ReadAt(dirRaw, dirPos); err != nil {
-			return nil, fmt.Errorf("cru: read directory: %w", err)
-		}
+	dirRaw, err := archiveutil.ReadSlice(r, size, dirPos, int64(numFiles)*dirEntryLen)
+	if err != nil {
+		return nil, fmt.Errorf("cru: read directory: %w", err)
 	}
 
 	var entries []cruEntry

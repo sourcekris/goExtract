@@ -1068,7 +1068,11 @@ func decodeFTCOMP(src []byte, expectedLen int64) ([]byte, error) {
 
 	var out bytes.Buffer
 	if expectedLen > 0 {
-		out.Grow(int(expectedLen))
+		capHint, err := archiveutil.CheckOutputSize(expectedLen, 0)
+		if err != nil {
+			return nil, fmt.Errorf("os2pack: ftcomp: %w", err)
+		}
+		out.Grow(capHint)
 	}
 
 	pos := 4

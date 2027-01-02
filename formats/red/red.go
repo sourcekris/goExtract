@@ -232,7 +232,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		if m.segNum > 1 || m.isLastSeg == 0 {
 			return fmt.Errorf("red: %s: split multi-volume fragment (part %d) requires all volumes", m.name, m.segNum)
 		}
-		if _, err := archiveutil.CheckOutputSize(m.origLen, 0); err != nil {
+		capHint, err := archiveutil.CheckOutputSize(m.origLen, 0)
+		if err != nil {
 			return fmt.Errorf("red: %s: %w", m.name, err)
 		}
 		comp, err := archiveutil.ReadSlice(r, size, m.cmprPos, m.cmprLen)
@@ -249,8 +250,8 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 				return fmt.Errorf("red: %s: %w", m.name, err)
 			}
 			var buf bytes.Buffer
-			if m.origLen > 0 {
-				buf.Grow(int(m.origLen))
+			if capHint > 0 {
+				buf.Grow(capHint)
 			}
 			if err := lzhuf.DecodeLH5x(bytes.NewReader(lh5Bytes), &buf, m.origLen, lzhuf.VariantLH5, ' ', false); err != nil {
 				return fmt.Errorf("red: %s: lh5 decode: %w", m.name, err)

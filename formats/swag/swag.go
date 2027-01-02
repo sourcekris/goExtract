@@ -185,21 +185,22 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		return err
 	}
 	for _, m := range members {
-		if _, err := archiveutil.CheckOutputSize(m.origLen, 0); err != nil {
+		capHint, err := archiveutil.CheckOutputSize(m.origLen, 0)
+		if err != nil {
 			return fmt.Errorf("swag: %s: %w", m.name, err)
 		}
-		sr := io.NewSectionReader(r, m.cmprPos, m.cmprLen)
 		var raw []byte
 		switch m.method {
 		case "-sw0-":
-			raw, err = io.ReadAll(sr)
+			raw, err = archiveutil.ReadSlice(r, size, m.cmprPos, m.cmprLen)
 			if err != nil {
 				return fmt.Errorf("swag: %s: %w", m.name, err)
 			}
 		case "-sw1-":
+			sr := io.NewSectionReader(r, m.cmprPos, m.cmprLen)
 			var buf bytes.Buffer
-			if m.origLen > 0 {
-				buf.Grow(int(m.origLen))
+			if capHint > 0 {
+				buf.Grow(capHint)
 			}
 			if err := lzhuf.DecodeLH1(sr, &buf, m.origLen); err != nil {
 				return fmt.Errorf("swag: %s: %w", m.name, err)

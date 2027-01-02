@@ -157,7 +157,7 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, _ for
 		var raw []byte
 		meth := "Store"
 		if m.method == 0 {
-			raw, err = io.ReadAll(sr)
+			raw, err = archiveutil.ReadSlice(r, size, m.dataPos, m.cmprLen)
 			if err != nil {
 				return fmt.Errorf("foxsqz: %s: %w", m.name, err)
 			}

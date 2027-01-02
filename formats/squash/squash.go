@@ -137,12 +137,13 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 	if err != nil {
 		return err
 	}
-	if _, err := archiveutil.CheckOutputSize(h.origLen, 0); err != nil {
+	capHint, err := archiveutil.CheckOutputSize(h.origLen, 0)
+	if err != nil {
 		return fmt.Errorf("squash: %w", err)
 	}
 	var out bytes.Buffer
-	if h.origLen > 0 {
-		out.Grow(int(h.origLen))
+	if capHint > 0 {
+		out.Grow(capHint)
 	}
 	sr := io.NewSectionReader(r, headerLen+3, size-(headerLen+3))
 	if err := lzwstd.Decode(sr, &out, h.lzwCfg); err != nil {

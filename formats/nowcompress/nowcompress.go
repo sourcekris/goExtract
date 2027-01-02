@@ -769,7 +769,8 @@ func decodeSolidStream(r io.ReaderAt, size int64, fileStarts []uint32, totalOut 
 	if totalOut == 0 {
 		return nil, nil
 	}
-	if _, err := archiveutil.CheckOutputSize(totalOut, 0); err != nil {
+	capHint, err := archiveutil.CheckOutputSize(totalOut, 0)
+	if err != nil {
 		return nil, fmt.Errorf("nowcompress: %w", err)
 	}
 
@@ -778,7 +779,7 @@ func decodeSolidStream(r io.ReaderAt, size int64, fileStarts []uint32, totalOut 
 	dictCache := make([]byte, 0x8000)
 
 	var out bytes.Buffer
-	out.Grow(int(totalOut))
+	out.Grow(capHint)
 
 	for _, hdrOff := range fileStarts {
 		if int64(out.Len()) >= totalOut {
