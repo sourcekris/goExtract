@@ -8,8 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -263,17 +261,7 @@ func decode(data []byte, h *header) ([]byte, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.adf"
-	}
-	low := strings.ToLower(base)
-	for _, suf := range []string{".dsq", ".pkd"} {
-		if strings.HasSuffix(low, suf) && len(base) > len(suf) {
-			return base[:len(base)-len(suf)] + ".adf"
-		}
-	}
-	return base + ".adf"
+	return format.DeriveImageName(origName, []string{".dsq", ".pkd"}, ".adf", "disk.adf")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

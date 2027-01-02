@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/lzstac"
@@ -31,17 +29,7 @@ func (f *Format) Extensions() []string { return []string{"lzs", "221"} }
 func (f *Format) Headerless() bool     { return false }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	low := strings.ToLower(base)
-	for _, suf := range []string{".lzs", ".221"} {
-		if strings.HasSuffix(low, suf) && len(base) > len(suf) {
-			return base[:len(base)-len(suf)]
-		}
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".lzs", ".221"}, "output.bin")
 }
 
 func decodeAll(r io.ReaderAt, size int64) ([]byte, error) {

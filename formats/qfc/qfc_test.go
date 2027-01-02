@@ -4,27 +4,11 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildClassicQFC() []byte {
 	var b bytes.Buffer
@@ -89,23 +73,23 @@ func TestQFCClassicAndExtended(t *testing.T) {
 	if pr := f.Probe(bytes.NewReader(rawV2), int64(len(rawV2))); pr.Confidence != format.ConfidenceExact || pr.Variant != "QFC v2" {
 		t.Fatalf("v2 Probe = %+v", pr)
 	}
-	sinkV2 := &memSink{files: map[string][]byte{}}
+	sinkV2 := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(rawV2), int64(len(rawV2)), sinkV2, format.ExtractOptions{}); err != nil {
 		t.Fatalf("v2 Extract: %v", err)
 	}
-	if string(sinkV2.files["hello.txt"]) != "Hello QFC v2!\n" || string(sinkV2.files["sub/deep.txt"]) != "Nested QFC v2 file.\n" {
-		t.Fatalf("v2 extracted mismatch: %+v", sinkV2.files)
+	if string(sinkV2.Files["hello.txt"]) != "Hello QFC v2!\n" || string(sinkV2.Files["sub/deep.txt"]) != "Nested QFC v2 file.\n" {
+		t.Fatalf("v2 extracted mismatch: %+v", sinkV2.Files)
 	}
 
 	rawV3 := buildExtendedQFC()
 	if pr := f.Probe(bytes.NewReader(rawV3), int64(len(rawV3))); pr.Confidence != format.ConfidenceExact || pr.Variant != "QFC v3 (Extended)" {
 		t.Fatalf("v3 Probe = %+v", pr)
 	}
-	sinkV3 := &memSink{files: map[string][]byte{}}
+	sinkV3 := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(rawV3), int64(len(rawV3)), sinkV3, format.ExtractOptions{}); err != nil {
 		t.Fatalf("v3 Extract: %v", err)
 	}
-	if string(sinkV3.files["small.txt"]) != "Small QFC v3!" || !bytes.Equal(sinkV3.files["sub/medium.bin"], bytes.Repeat([]byte("QFC3"), 100)) {
+	if string(sinkV3.Files["small.txt"]) != "Small QFC v3!" || !bytes.Equal(sinkV3.Files["sub/medium.bin"], bytes.Repeat([]byte("QFC3"), 100)) {
 		t.Fatalf("v3 extracted mismatch")
 	}
 }

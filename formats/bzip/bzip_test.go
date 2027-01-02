@@ -2,29 +2,13 @@ package bzip
 
 import (
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func TestSembianceBZip(t *testing.T) {
 	dir := filepath.Join("..", "..", "corpus", "sembiance", "files", "bzip")
@@ -47,12 +31,12 @@ func TestSembianceBZip(t *testing.T) {
 			t.Errorf("%s: Probe confidence = %v", de.Name(), pr.Confidence)
 			continue
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue
 		}
-		for name, out := range sink.files {
+		for name, out := range sink.Files {
 			if len(out) == 0 {
 				t.Errorf("%s: extracted empty output %s", de.Name(), name)
 			}

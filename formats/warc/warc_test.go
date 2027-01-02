@@ -3,24 +3,11 @@ package warc
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildTestWARC() []byte {
 	infoBody := "software: goExtract-test\r\nformat: WARC File Format 1.0\r\n"
@@ -46,15 +33,15 @@ func TestWARCRoundTrip(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if len(sink.files) != 2 {
-		t.Fatalf("extracted %d files, want 2", len(sink.files))
+	if len(sink.Files) != 2 {
+		t.Fatalf("extracted %d files, want 2", len(sink.Files))
 	}
 	foundResp := false
-	for _, data := range sink.files {
+	for _, data := range sink.Files {
 		if bytes.Contains(data, []byte("Hello WARC!")) {
 			foundResp = true
 		}

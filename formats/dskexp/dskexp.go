@@ -8,10 +8,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/dosexec"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -164,16 +163,12 @@ func parseHeader(r io.ReaderAt, size int64) (*dxpHeader, error) {
 	if lead[0] == 'A' && lead[1] == 'S' {
 		return parseASHeader(r, size, 0, false)
 	}
-	if (lead[0] == 'M' && lead[1] == 'Z') || (lead[0] == 'Z' && lead[1] == 'M') {
-		lastPage := int64(binary.LittleEndian.Uint16(lead[2:4]))
-		pages := int64(binary.LittleEndian.Uint16(lead[4:6]))
-		if pages == 0 || lastPage > 512 {
+	if dosexec.IsMZ(lead[:]) {
+		mz, err := dosexec.ParseHeaderBytes(lead[:])
+		if err != nil || mz.Pages == 0 || mz.LastPageBytes > 512 {
 			return nil, fmt.Errorf("dskexp: invalid MZ geometry")
 		}
-		endDOS := pages * 512
-		if lastPage != 0 {
-			endDOS -= 512 - lastPage
-		}
+		endDOS := mz.EndDOSCode(false)
 		if endDOS < 64 || endDOS+4+asHdrSize+2 > size {
 			return nil, fmt.Errorf("dskexp: no Disk Express SFX overlay")
 		}
@@ -202,15 +197,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.ima"
-	}
-	ext := filepath.Ext(base)
-	if ext != "" && len(base) > len(ext) {
-		return strings.TrimSuffix(base, ext) + ".ima"
-	}
-	return base + ".ima"
+	return format.DeriveImageName(origName, nil, ".ima", "disk.ima")
 }
 
 func methodName(m byte) string {

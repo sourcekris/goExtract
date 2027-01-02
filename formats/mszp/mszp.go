@@ -8,8 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -118,14 +116,7 @@ func parseHeader(r io.ReaderAt, size int64) (*header, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".mszp") && len(base) > 5 {
-		return base[:len(base)-5]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".mszp"}, "output.bin")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

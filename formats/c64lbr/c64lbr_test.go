@@ -3,24 +3,11 @@ package c64lbr
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildTestC64LBR() []byte {
 	files := []struct {
@@ -56,15 +43,15 @@ func TestC64LBRRoundTrip(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if string(sink.files["NOTES.SEQ"]) != "COMMODORE 64 LBR TEST\r" {
-		t.Errorf("NOTES.SEQ = %q", sink.files["NOTES.SEQ"])
+	if string(sink.Files["NOTES.SEQ"]) != "COMMODORE 64 LBR TEST\r" {
+		t.Errorf("NOTES.SEQ = %q", sink.Files["NOTES.SEQ"])
 	}
-	if len(sink.files["HELLO.PRG"]) != 14 {
-		t.Errorf("HELLO.PRG len = %d, want 14", len(sink.files["HELLO.PRG"]))
+	if len(sink.Files["HELLO.PRG"]) != 14 {
+		t.Errorf("HELLO.PRG len = %d, want 14", len(sink.Files["HELLO.PRG"]))
 	}
 
 	// Verify 1K-XMODEM 0x1A/0x00 trailing padding (e.g. 757 bytes) is accepted.

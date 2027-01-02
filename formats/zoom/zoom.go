@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -587,15 +585,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.adf"
-	}
-	ext := filepath.Ext(base)
-	if ext != "" && len(base) > len(ext) {
-		return strings.TrimSuffix(base, ext) + ".adf"
-	}
-	return base + ".adf"
+	return format.DeriveImageName(origName, nil, ".adf", "disk.adf")
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {

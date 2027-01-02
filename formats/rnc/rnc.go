@@ -5,8 +5,6 @@ package rnc
 import (
 	"bytes"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	rncdec "github.com/sourcekris/goExtract/pkg/codec/rnc"
@@ -28,17 +26,7 @@ func (f *Format) Extensions() []string { return []string{"rnc"} }
 func (f *Format) Headerless() bool     { return false }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	low := strings.ToLower(base)
-	for _, suf := range []string{".rnc1", ".rnc2", ".rnc"} {
-		if strings.HasSuffix(low, suf) && len(base) > len(suf) {
-			return base[:len(base)-len(suf)]
-		}
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".rnc1", ".rnc2", ".rnc"}, "output.bin")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

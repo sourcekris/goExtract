@@ -11,8 +11,6 @@ import (
 	"hash/crc32"
 	"io"
 	"math"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/dcl"
@@ -257,14 +255,7 @@ func decode(r io.ReaderAt, size int64, h *header) ([]byte, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.img"
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".qrst") && len(base) > 5 {
-		return base[:len(base)-5] + ".img"
-	}
-	return base + ".img"
+	return format.DeriveImageName(origName, []string{".qrst"}, ".img", "disk.img")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

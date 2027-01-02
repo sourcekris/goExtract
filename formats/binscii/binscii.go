@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -38,41 +40,8 @@ func (f *Format) Name() string         { return "Apple II BinSCII" }
 func (f *Format) Extensions() []string { return []string{"bsc", "bsq"} }
 func (f *Format) Headerless() bool     { return false }
 
-func crc16XMODEM(crc uint16, data []byte) uint16 {
-	for _, b := range data {
-		crc ^= uint16(b) << 8
-		for i := 0; i < 8; i++ {
-			if crc&0x8000 != 0 {
-				crc = (crc << 1) ^ 0x1021
-			} else {
-				crc <<= 1
-			}
-		}
-	}
-	return crc
-}
-
 func prodosTime(dateRaw, timeRaw uint16) time.Time {
-	if dateRaw == 0 {
-		return time.Time{}
-	}
-	day := int(dateRaw & 0x1f)
-	month := int((dateRaw >> 5) & 0x0f)
-	year := int((dateRaw >> 9) & 0x7f)
-	if year < 40 {
-		year += 2000
-	} else {
-		year += 1900
-	}
-	if month < 1 || month > 12 || day < 1 || day > 31 {
-		return time.Time{}
-	}
-	min := int(timeRaw & 0x3f)
-	hour := int((timeRaw >> 8) & 0x1f)
-	if hour > 23 || min > 59 {
-		hour, min = 0, 0
-	}
-	return time.Date(year, time.Month(month), day, hour, min, 0, 0, time.UTC)
+	return archtime.FromProDOS(dateRaw, timeRaw)
 }
 
 func decodeUnits(src []byte, bmap *[256]int8, units int, dst []byte) error {
@@ -140,7 +109,7 @@ func parseSegHeader2(line []byte, bmap *[256]int8) (*segHeader, error) {
 	modTime := binary.LittleEndian.Uint16(dec[19:21])
 	segLen := int64(uint32(dec[21]) | (uint32(dec[22]) << 8) | (uint32(dec[23]) << 16))
 	hdrCRC := binary.LittleEndian.Uint16(dec[24:26])
-	if calc := crc16XMODEM(0, dec[:24]); calc != hdrCRC {
+	if calc := crc16.ChecksumXMODEM(dec[:24]); calc != hdrCRC {
 		return nil, fmt.Errorf("binscii: header CRC mismatch (got 0x%04x, want 0x%04x)", calc, hdrCRC)
 	}
 	name, err := archiveutil.CleanName(rawName)
@@ -274,7 +243,7 @@ func decodeAll(r io.ReaderAt, size int64, extractData bool) ([]decodedFile, erro
 			if err := decodeUnits(line, &bmap, unitsPerLine, lineDec[:]); err != nil {
 				return nil, err
 			}
-			segCRC = crc16XMODEM(segCRC, lineDec[:])
+			segCRC = crc16.UpdateXMODEM(segCRC, lineDec[:])
 			rem := curFile.origLen - curWritten
 			toWrite := int64(decPerLine)
 			if toWrite > rem {

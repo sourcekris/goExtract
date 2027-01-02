@@ -3,29 +3,13 @@ package dskexp
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticDXP() []byte {
 	// 360K floppy (diskType 3: 40 cyl * 2 heads * 9 sectors * 512 = 368640), 1 track stored uncompressed.
@@ -54,11 +38,11 @@ func TestSyntheticDXP(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{OriginalName: "test.dxp"}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	got := sink.files["test.ima"]
+	got := sink.Files["test.ima"]
 	if len(got) != 368640 {
 		t.Fatalf("got size %d, want 368640", len(got))
 	}
@@ -89,13 +73,13 @@ func TestSembianceDiskExpress(t *testing.T) {
 				t.Errorf("%s/%s: Probe confidence = %v", folder, de.Name(), pr.Confidence)
 				continue
 			}
-			sink := &memSink{}
+			sink := testutil.NewMemorySink()
 			if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
 				t.Errorf("%s/%s: Extract failed: %v", folder, de.Name(), err)
 				continue
 			}
-			if len(sink.files) != 1 {
-				t.Errorf("%s/%s: expected 1 image, got %d", folder, de.Name(), len(sink.files))
+			if len(sink.Files) != 1 {
+				t.Errorf("%s/%s: expected 1 image, got %d", folder, de.Name(), len(sink.Files))
 			}
 			tested++
 		}

@@ -125,3 +125,15 @@ func FromApple2000(sec int32) time.Time {
 	}
 	return appleEpoch2000.Add(time.Duration(sec) * time.Second)
 }
+
+// FromAmiga1978 converts an AmigaDOS DateStamp (days since 1978-01-01, minutes
+// past midnight, and 1/50-second ticks) into a UTC time.Time. Returns zero time
+// if days == 0.
+func FromAmiga1978(days, mins, ticks uint32) time.Time {
+	if days == 0 {
+		return time.Time{}
+	}
+	const amigaEpochOffsetSec = int64((6*365 + 2*366) * 86400) // 1970-01-01 to 1978-01-01
+	unixSec := amigaEpochOffsetSec + int64(days)*86400 + int64(mins)*60 + int64(ticks)/50
+	return time.Unix(unixSec, (int64(ticks)%50)*20_000_000).UTC()
+}

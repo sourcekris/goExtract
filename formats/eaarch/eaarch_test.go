@@ -3,30 +3,14 @@ package eaarch_test
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/sourcekris/goExtract/formats/eaarch"
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticEA(name string, payload []byte) []byte {
 	var buf bytes.Buffer
@@ -53,12 +37,12 @@ func TestSyntheticEA(t *testing.T) {
 	if res.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v, want exact", res.Confidence)
 	}
-	var sink memSink
-	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), &sink, format.ExtractOptions{}); err != nil {
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if got, ok := sink.files["TEST.TXT"]; !ok || !bytes.Equal(got, want) {
-		t.Fatalf("unexpected output: %v", sink.files)
+	if got, ok := sink.Files["TEST.TXT"]; !ok || !bytes.Equal(got, want) {
+		t.Fatalf("unexpected output: %v", sink.Files)
 	}
 }
 
@@ -83,8 +67,8 @@ func TestSembianceEA(t *testing.T) {
 			t.Errorf("%s: Probe=none", de.Name())
 			continue
 		}
-		var sink memSink
-		if err := f.Extract(r, int64(len(data)), &sink, format.ExtractOptions{}); err != nil {
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{}); err != nil {
 			// art_1mu_c47446.pea is a known bad-sector copy of ART_1MU.PEA (511 corrupted bytes at offset 10752).
 			if de.Name() == "art_1mu_c47446.pea" {
 				t.Logf("%s: cleanly rejected corrupted copy (%v)", de.Name(), err)
@@ -93,7 +77,7 @@ func TestSembianceEA(t *testing.T) {
 			t.Errorf("%s: Extract: %v", de.Name(), err)
 			continue
 		}
-		if len(sink.files) == 0 {
+		if len(sink.Files) == 0 {
 			t.Errorf("%s: 0 files extracted", de.Name())
 			continue
 		}

@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/lzhuf"
@@ -78,15 +76,7 @@ func parseHeader(r io.ReaderAt, size int64) (*header, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	low := strings.ToLower(base)
-	if strings.HasSuffix(low, ".jfx") && len(base) > 4 {
-		return base[:len(base)-4]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".jfx"}, "output.bin")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

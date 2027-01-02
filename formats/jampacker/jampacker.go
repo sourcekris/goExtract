@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/cruncher"
@@ -108,14 +106,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "unpacked.bin"
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".jam") && len(base) > 4 {
-		return base[:len(base)-4]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".jam"}, "unpacked.bin")
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {

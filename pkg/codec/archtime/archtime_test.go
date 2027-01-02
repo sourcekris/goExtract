@@ -73,4 +73,12 @@ func TestArchtimeDecoders(t *testing.T) {
 	if !FromApple2000(-0x80000000).IsZero() {
 		t.Errorf("FromApple2000(-0x80000000) should be zero")
 	}
+
+	// AmigaDOS DateStamp (1978-01-01 epoch): 1 day, 90 mins, 100 ticks = 1978-01-02 01:30:02 UTC
+	if got := FromAmiga1978(1, 90, 100); !got.Equal(time.Date(1978, 1, 2, 1, 30, 2, 0, time.UTC)) {
+		t.Errorf("FromAmiga1978 = %v, want 1978-01-02 01:30:02 UTC", got)
+	}
+	if !FromAmiga1978(0, 0, 0).IsZero() {
+		t.Errorf("FromAmiga1978(0,0,0) should be zero")
+	}
 }

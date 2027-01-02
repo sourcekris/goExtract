@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -68,19 +69,7 @@ func crc32PL(data []byte) uint32 {
 }
 
 func dosDateTime(dosDate, dosTime uint16) time.Time {
-	if dosDate == 0 && dosTime == 0 {
-		return time.Time{}
-	}
-	year := int((dosDate>>9)&0x7F) + 1980
-	month := time.Month((dosDate >> 5) & 0x0F)
-	day := int(dosDate & 0x1F)
-	hour := int((dosTime >> 11) & 0x1F)
-	minute := int((dosTime >> 5) & 0x3F)
-	second := int(dosTime&0x1F) * 2
-	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59 {
-		return time.Time{}
-	}
-	return time.Date(year, month, day, hour, minute, second, 0, time.UTC)
+	return archtime.FromDOSParts(dosDate, dosTime)
 }
 
 func isValidMethod(m []byte) bool {

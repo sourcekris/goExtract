@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -69,7 +70,7 @@ func palmTimestamp(v uint32) time.Time {
 	}
 	// Palm timestamps are seconds since 1904-01-01 (occasionally Unix epoch).
 	if v > palmEpochOffset {
-		return time.Unix(int64(v)-palmEpochOffset, 0).UTC()
+		return archtime.FromMac1904(v)
 	}
 	return time.Unix(int64(v), 0).UTC()
 }

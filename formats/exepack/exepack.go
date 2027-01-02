@@ -6,12 +6,10 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
-	"hash/crc32"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/dosexec"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -57,58 +55,36 @@ type epInfo struct {
 	skipLen     int64
 }
 
-func padTo(v, n int64) int64 {
-	if r := v % n; r != 0 {
-		return v + (n - r)
-	}
-	return v
-}
-
 func parseEXEPACK(r io.ReaderAt, size int64) (*epInfo, error) {
 	if size < 320 {
 		return nil, fmt.Errorf("exepack: file too short")
 	}
-	var mz [28]byte
-	if _, err := r.ReadAt(mz[:], 0); err != nil {
-		return nil, err
+	mz, err := dosexec.ParseHeader(r)
+	if err != nil {
+		return nil, fmt.Errorf("exepack: %w", err)
 	}
-	if !((mz[0] == 'M' && mz[1] == 'Z') || (mz[0] == 'Z' && mz[1] == 'M')) {
-		return nil, fmt.Errorf("exepack: not an MZ executable")
-	}
-	lfb := int64(binary.LittleEndian.Uint16(mz[2:4]))
-	nblocks := int64(binary.LittleEndian.Uint16(mz[4:6]) & 0x7FF)
-	numRelocs := binary.LittleEndian.Uint16(mz[6:8])
-	hdrPar := int64(binary.LittleEndian.Uint16(mz[8:10]))
-	hostMin := binary.LittleEndian.Uint16(mz[10:12])
-	hostMax := binary.LittleEndian.Uint16(mz[12:14])
-	regSP := binary.LittleEndian.Uint16(mz[16:18])
-	regIP := int64(binary.LittleEndian.Uint16(mz[20:22]))
-	regCS := int64(int16(binary.LittleEndian.Uint16(mz[22:24])))
-	relocPos := int64(binary.LittleEndian.Uint16(mz[24:26]))
-
-	if numRelocs != 0 || (regIP != 16 && regIP != 18 && regIP != 20) {
+	regIP := int64(mz.IP)
+	regCS := mz.SignedCS()
+	if mz.NumRelocs != 0 || (regIP != 16 && regIP != 18 && regIP != 20) {
 		return nil, fmt.Errorf("exepack: non-matching MZ fields")
 	}
-	startCode := hdrPar * 16
+	startCode := mz.StartCode()
 	hdrPos := startCode + regCS*16
 	ep := hdrPos + regIP
 	if hdrPos < startCode || ep < 28 || ep+300 > size {
 		return nil, fmt.Errorf("exepack: entry point out of bounds")
 	}
 
-	var ep64 [64]byte
-	if _, err := r.ReadAt(ep64[:], ep); err != nil {
+	epCRC, err := dosexec.EntryCRC64(r, ep)
+	if err != nil {
 		return nil, err
 	}
-	crc1 := crc32.ChecksumIEEE(ep64[0:32])
-	crc2 := crc32.ChecksumIEEE(ep64[32:64])
-	epCRC := (uint64(crc1) << 32) | uint64(crc2)
 
 	knownCRC := epCRC == 0xA6EA214E6C16EE72 || epCRC == 0x4E04ABAAC5D3B465 || epCRC == 0x1F449CA73852E197
 	var rb [2]byte
 	_, _ = r.ReadAt(rb[:], ep-2)
 	hasRB := rb[0] == 'R' && rb[1] == 'B'
-	if !knownCRC && !(regSP == 128 && hasRB) {
+	if !knownCRC && !(mz.SP == 128 && hasRB) {
 		return nil, fmt.Errorf("exepack: unrecognized stub")
 	}
 
@@ -130,12 +106,12 @@ func parseEXEPACK(r io.ReaderAt, size int64) (*epInfo, error) {
 	}
 	info := &epInfo{
 		startDOSCode:  startCode,
-		relocTablePos: relocPos,
+		relocTablePos: int64(mz.RelocOffset),
 		entryPoint:    ep,
 		hostRegCS:     regCS,
 		hostRegIP:     regIP,
-		hostMinMem:    hostMin,
-		hostMaxMem:    hostMax,
+		hostMinMem:    mz.MinAlloc,
+		hostMaxMem:    mz.MaxAlloc,
 		hdrPos:        hdrPos,
 		epilogPos:     epilogPos,
 		origIP:        binary.LittleEndian.Uint16(eh[0:2]),
@@ -155,10 +131,7 @@ func parseEXEPACK(r io.ReaderAt, size int64) (*epInfo, error) {
 		info.skipLen = 1
 	}
 
-	endDOS := nblocks * 512
-	if lfb >= 1 && lfb <= 511 {
-		endDOS = endDOS - 512 + lfb
-	}
+	endDOS := mz.EndDOSCode(true)
 	info.endDOSCode = endDOS
 	if size > endDOS {
 		info.overlayLen = size - endDOS
@@ -200,16 +173,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "unpacked.exe"
-	}
-	ext := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, ext)
-	if stem == "" {
-		stem = "unpacked"
-	}
-	return stem + ".unpacked.exe"
+	return format.DeriveUnpackedExeName(origName, ".exe")
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {
@@ -346,35 +310,30 @@ func (f *Format) Extract(r io.ReaderAt, size int64, sink format.EntrySink, opts 
 		finalRelocPos = info.relocTablePos
 		finalRelocPosField = info.relocTablePos
 	}
-	finalStartCode := padTo(finalRelocPos+int64(len(relocTable)), 16)
+	finalStartCode := dosexec.PadTo(finalRelocPos+int64(len(relocTable)), 16)
 	finalFileSize := finalStartCode + int64(len(dcmprCode))
 
-	cmprProgMem := padTo((info.endDOSCode-info.startDOSCode)+int64(info.hostMinMem)*16, 16)
+	cmprProgMem := dosexec.PadTo((info.endDOSCode-info.startDOSCode)+int64(info.hostMinMem)*16, 16)
 	var finalMinMem int64
 	if cmprProgMem >= int64(len(dcmprCode)) {
-		finalMinMem = padTo(cmprProgMem-int64(len(dcmprCode)), 16) / 16
+		finalMinMem = dosexec.PadTo(cmprProgMem-int64(len(dcmprCode)), 16) / 16
 	}
 
 	var out bytes.Buffer
-	hdr := [14]uint16{
-		0x5A4D,
-		uint16(finalFileSize % 512),
-		uint16((finalFileSize + 511) / 512),
-		uint16(len(relocTable) / 4),
-		uint16(finalStartCode / 16),
-		uint16(finalMinMem),
-		info.hostMaxMem,
-		uint16(info.origSS),
-		info.origSP,
-		0,
-		info.origIP,
-		uint16(info.origCS),
-		uint16(finalRelocPosField),
-		0,
+	outHdr := dosexec.Header{
+		NumRelocs:   uint16(len(relocTable) / 4),
+		HeaderParas: uint16(finalStartCode / 16),
+		MinAlloc:    uint16(finalMinMem),
+		MaxAlloc:    info.hostMaxMem,
+		SS:          uint16(info.origSS),
+		SP:          info.origSP,
+		IP:          info.origIP,
+		CS:          uint16(info.origCS),
+		RelocOffset: uint16(finalRelocPosField),
 	}
-	for _, w := range hdr {
-		_ = binary.Write(&out, binary.LittleEndian, w)
-	}
+	outHdr.SetFileSize(finalFileSize)
+	hdrBytes := outHdr.Encode()
+	out.Write(hdrBytes[:])
 	if finalRelocPos > 28 {
 		extra := make([]byte, finalRelocPos-28)
 		_, _ = r.ReadAt(extra, 28)

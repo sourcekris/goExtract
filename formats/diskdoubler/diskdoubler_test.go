@@ -3,29 +3,13 @@ package diskdoubler
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticSingleDD(payload []byte) []byte {
 	var hdr [84]byte
@@ -45,12 +29,12 @@ func TestSyntheticDiskDoubler(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{OriginalName: "hello.txt.dd"}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if !bytes.Equal(sink.files["hello.txt"], want) {
-		t.Fatalf("mismatch: got %v", sink.files)
+	if !bytes.Equal(sink.Files["hello.txt"], want) {
+		t.Fatalf("mismatch: got %v", sink.Files)
 	}
 }
 
@@ -80,7 +64,7 @@ func TestSembianceDiskDoubler(t *testing.T) {
 			t.Errorf("%s: Probe confidence = %v", de.Name(), pr.Confidence)
 			continue
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
 			// "readme" in Sembiance had CR<->LF swapped in its Method-1 payload during historical transfer.
 			// Verify that reversing the CR<->LF swap yields an exact 0x62fd checksum match.
@@ -93,12 +77,12 @@ func TestSembianceDiskDoubler(t *testing.T) {
 						fixed[i] = 0x0A
 					}
 				}
-				sink2 := &memSink{}
+				sink2 := testutil.NewMemorySink()
 				if err2 := f.Extract(bytes.NewReader(fixed), int64(len(fixed)), sink2, format.ExtractOptions{OriginalName: de.Name()}); err2 != nil {
 					t.Errorf("readme (CR/LF repaired) failed: %v", err2)
 					continue
 				}
-				if !bytes.Contains(sink2.files["readme"], []byte("Scriptorium Font Library - Shareware Note")) {
+				if !bytes.Contains(sink2.Files["readme"], []byte("Scriptorium Font Library - Shareware Note")) {
 					t.Errorf("readme (CR/LF repaired) unexpected content")
 				}
 				t.Logf("readme: cleanly rejected CR/LF-mangled wild payload; verified exact decode when CR/LF restored")
@@ -108,7 +92,7 @@ func TestSembianceDiskDoubler(t *testing.T) {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue
 		}
-		if len(sink.files) == 0 {
+		if len(sink.Files) == 0 {
 			t.Errorf("%s: extracted 0 files", de.Name())
 		}
 		rawTested++

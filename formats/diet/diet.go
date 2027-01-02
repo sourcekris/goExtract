@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
@@ -219,20 +217,11 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(h *dietHeader, origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		if h.isCOM {
-			return "unpacked.com"
-		}
-		return "unpacked.bin"
+	fallback := "unpacked.bin"
+	if h.isCOM {
+		fallback = "unpacked.com"
 	}
-	lower := strings.ToLower(base)
-	for _, suf := range []string{".diet", ".dlz"} {
-		if strings.HasSuffix(lower, suf) && len(base) > len(suf) {
-			return base[:len(base)-len(suf)]
-		}
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".diet", ".dlz"}, fallback)
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {

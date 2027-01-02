@@ -8,8 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/cruncher"
@@ -302,17 +300,7 @@ func decodeAt(data []byte, h *header, bufOff int) ([]byte, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	low := strings.ToLower(base)
-	for _, suf := range []string{".crm2", ".crm"} {
-		if strings.HasSuffix(low, suf) && len(base) > len(suf) {
-			return base[:len(base)-len(suf)]
-		}
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".crm2", ".crm"}, "output.bin")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

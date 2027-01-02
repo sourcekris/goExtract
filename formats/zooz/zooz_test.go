@@ -3,29 +3,13 @@ package zooz_test
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
 	"github.com/sourcekris/goExtract/formats/zooz"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticZooZ(name string, payload []byte) []byte {
 	var hdr [36]byte
@@ -49,11 +33,11 @@ func TestSyntheticZooZ(t *testing.T) {
 	if res := f.Probe(bytes.NewReader(raw), int64(len(raw))); res.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe = %v, want exact", res.Confidence)
 	}
-	var sink memSink
-	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), &sink, format.ExtractOptions{}); err != nil {
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if got, ok := sink.files["SAMPLE.TXT"]; !ok || !bytes.Equal(got, want) {
-		t.Fatalf("unexpected output: %v", sink.files)
+	if got, ok := sink.Files["SAMPLE.TXT"]; !ok || !bytes.Equal(got, want) {
+		t.Fatalf("unexpected output: %v", sink.Files)
 	}
 }

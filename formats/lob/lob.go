@@ -8,8 +8,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/cruncher"
@@ -514,15 +512,7 @@ func decodeAll(data []byte, h *header) ([]byte, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	low := strings.ToLower(base)
-	if strings.HasSuffix(low, ".lob") && len(base) > 4 {
-		return base[:len(base)-4]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".lob"}, "output.bin")
 }
 
 func variantName(passes int) string {

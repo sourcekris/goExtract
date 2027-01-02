@@ -5,29 +5,13 @@ import (
 	"compress/gzip"
 	"encoding/base64"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
 const fixtureBZ2B64 = "QlpoOTFBWSZTWZUzeJIAAATdgAAQYAAQADDANiTAMCAAMU0yMTExCgaYnqZHqXlEHXZ3ZMgGfG1Cqn4u5IpwoSEqZvEk"
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func appendBGAMember(buf *bytes.Buffer, method, dirName, fileName string, origSize uint32, comp []byte) {
 	var body bytes.Buffer
@@ -87,15 +71,15 @@ func TestBGARoundTrip(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if !bytes.Equal(sink.files["hello.txt"], gzPlain) {
-		t.Errorf("hello.txt = %q", sink.files["hello.txt"])
+	if !bytes.Equal(sink.Files["hello.txt"], gzPlain) {
+		t.Errorf("hello.txt = %q", sink.Files["hello.txt"])
 	}
-	if !bytes.Equal(sink.files["sub/deep.txt"], bzPlain) {
-		t.Errorf("sub/deep.txt = %q", sink.files["sub/deep.txt"])
+	if !bytes.Equal(sink.Files["sub/deep.txt"], bzPlain) {
+		t.Errorf("sub/deep.txt = %q", sink.Files["sub/deep.txt"])
 	}
 }
 

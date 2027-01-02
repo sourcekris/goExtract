@@ -3,30 +3,14 @@ package zsq
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 // buildSyntheticZSQ encodes a short byte slice with no repeated pairs using
 // root 12-bit mid-square hashed LZW codes.
@@ -95,12 +79,12 @@ func TestSyntheticZSQ(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if !bytes.Equal(sink.files["TEST.TXT"], want) {
-		t.Fatalf("mismatch: got %q, want %q", sink.files["TEST.TXT"], want)
+	if !bytes.Equal(sink.Files["TEST.TXT"], want) {
+		t.Fatalf("mismatch: got %q, want %q", sink.Files["TEST.TXT"], want)
 	}
 }
 
@@ -125,12 +109,12 @@ func TestSembianceZSQ(t *testing.T) {
 			t.Errorf("%s: Probe confidence = %v", de.Name(), pr.Confidence)
 			continue
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue
 		}
-		for name, out := range sink.files {
+		for name, out := range sink.Files {
 			t.Logf("%s -> %s (%d bytes): %q", de.Name(), name, len(out), string(out))
 		}
 		tested++

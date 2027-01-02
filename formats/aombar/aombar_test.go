@@ -4,25 +4,12 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
-	"io"
 	"testing"
 	"unicode/utf16"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func encodeUTF16LE(s string) []byte {
 	u := utf16.Encode([]rune(s))
@@ -120,13 +107,13 @@ func TestAomBarRoundTrip(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
 	for k, v := range want {
-		if !bytes.Equal(sink.files[k], v) {
-			t.Errorf("file %s = %q, want %q", k, sink.files[k], v)
+		if !bytes.Equal(sink.Files[k], v) {
+			t.Errorf("file %s = %q, want %q", k, sink.Files[k], v)
 		}
 	}
 }
@@ -175,11 +162,11 @@ func TestAomBarV2RoundTrip(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact || pr.Variant != "BAR v2" {
 		t.Fatalf("v2 Probe = %+v, want Exact/BAR v2", pr)
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("v2 Extract: %v", err)
 	}
-	if !bytes.Equal(sink.files["framd.ttf"], plain) {
-		t.Fatalf("framd.ttf = %q, want %q", sink.files["framd.ttf"], plain)
+	if !bytes.Equal(sink.Files["framd.ttf"], plain) {
+		t.Fatalf("framd.ttf = %q, want %q", sink.Files["framd.ttf"], plain)
 	}
 }

@@ -3,30 +3,14 @@ package stx_test
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/sourcekris/goExtract/formats/stx"
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticSTX() []byte {
 	var buf bytes.Buffer
@@ -65,13 +49,13 @@ func TestSyntheticSTX(t *testing.T) {
 	if res := f.Probe(bytes.NewReader(raw), int64(len(raw))); res.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe = %v, want exact", res.Confidence)
 	}
-	var sink memSink
-	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), &sink, format.ExtractOptions{OriginalName: "demo.stx"}); err != nil {
+	sink := testutil.NewMemorySink()
+	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{OriginalName: "demo.stx"}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	got, ok := sink.files["demo.st"]
+	got, ok := sink.Files["demo.st"]
 	if !ok || len(got) != 512 {
-		t.Fatalf("unexpected output: %d files", len(sink.files))
+		t.Fatalf("unexpected output: %d files", len(sink.Files))
 	}
 	if !bytes.Contains(got, []byte("ATARI ST PASTI TEST")) {
 		t.Fatalf("missing boot sector payload")
@@ -99,13 +83,13 @@ func TestSembianceSTX(t *testing.T) {
 			t.Errorf("%s: Probe=none", de.Name())
 			continue
 		}
-		var sink memSink
-		if err := f.Extract(r, int64(len(data)), &sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
+		sink := testutil.NewMemorySink()
+		if err := f.Extract(r, int64(len(data)), sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
 			t.Errorf("%s: Extract: %v", de.Name(), err)
 			continue
 		}
-		if len(sink.files) != 1 {
-			t.Errorf("%s: unexpected extracted image count %d", de.Name(), len(sink.files))
+		if len(sink.Files) != 1 {
+			t.Errorf("%s: unexpected extracted image count %d", de.Name(), len(sink.Files))
 			continue
 		}
 		ok++

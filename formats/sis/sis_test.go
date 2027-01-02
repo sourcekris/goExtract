@@ -4,30 +4,14 @@ import (
 	"bytes"
 	"compress/zlib"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticSIS(name string, payload []byte, useZlib bool) []byte {
 	var data []byte
@@ -107,13 +91,13 @@ func TestSyntheticSIS(t *testing.T) {
 		if pr.Confidence != format.ConfidenceExact {
 			t.Fatalf("zlib=%v: Probe confidence = %v", z, pr.Confidence)
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{}); err != nil {
 			t.Fatalf("zlib=%v: Extract failed: %v", z, err)
 		}
-		got, ok := sink.files["system/apps/hello/hello.txt"]
+		got, ok := sink.Files["system/apps/hello/hello.txt"]
 		if !ok || !bytes.Equal(got, want) {
-			t.Fatalf("zlib=%v: mismatch, keys=%v", z, sink.files)
+			t.Fatalf("zlib=%v: mismatch, keys=%v", z, sink.Files)
 		}
 	}
 }
@@ -139,12 +123,12 @@ func TestSembianceSIS(t *testing.T) {
 			t.Errorf("%s: Probe confidence = %v", de.Name(), pr.Confidence)
 			continue
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue
 		}
-		if len(sink.files) == 0 {
+		if len(sink.Files) == 0 {
 			t.Errorf("%s: extracted 0 files", de.Name())
 		}
 		tested++

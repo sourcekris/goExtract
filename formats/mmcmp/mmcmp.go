@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -102,14 +100,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "unpacked.mod"
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".mmcmp") && len(base) > 6 {
-		return base[:len(base)-6]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".mmcmp"}, "unpacked.mod")
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {

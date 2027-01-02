@@ -3,29 +3,13 @@ package jampacker
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticJAMLZW(payload []byte) []byte {
 	// LZW! writes backward: readBit=1 followed by literal byte.
@@ -53,12 +37,12 @@ func TestSyntheticJAMPacker(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{OriginalName: "test.jam"}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if !bytes.Equal(sink.files["test"], want) {
-		t.Fatalf("mismatch: got %q, want %q", sink.files["test"], want)
+	if !bytes.Equal(sink.Files["test"], want) {
+		t.Fatalf("mismatch: got %q, want %q", sink.Files["test"], want)
 	}
 }
 
@@ -73,12 +57,12 @@ func TestSembianceJAMPacker(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{OriginalName: "4"}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if len(sink.files["4.out"]) != 0x170FC {
-		t.Fatalf("got %d bytes, want %d", len(sink.files["4.out"]), 0x170FC)
+	if len(sink.Files["4.out"]) != 0x170FC {
+		t.Fatalf("got %d bytes, want %d", len(sink.Files["4.out"]), 0x170FC)
 	}
-	t.Logf("extracted jamPacker/4 -> %d bytes", len(sink.files["4.out"]))
+	t.Logf("extracted jamPacker/4 -> %d bytes", len(sink.Files["4.out"]))
 }

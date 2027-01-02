@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/dcl"
 	"github.com/sourcekris/goExtract/pkg/codec/lzwstd"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -168,10 +169,8 @@ func parseArchive(r io.ReaderAt, size int64) (*archive, error) {
 			modTime = time.Unix(n, 0).UTC()
 		}
 	case fmtCode == 1 && has4CC:
-		const macEpochOffset = 2082844800
-		n := binary.BigEndian.Uint32(hdr[68:72])
-		if n > macEpochOffset {
-			modTime = time.Unix(int64(n-macEpochOffset), 0).UTC()
+		if n := binary.BigEndian.Uint32(hdr[68:72]); n > 2082844800 {
+			modTime = archtime.FromMac1904(n)
 		}
 	}
 

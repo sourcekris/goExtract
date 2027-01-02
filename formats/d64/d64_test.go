@@ -3,30 +3,14 @@ package d64
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 func buildSyntheticD64(payload []byte) []byte {
 	img := make([]byte, size35Track)
@@ -63,12 +47,12 @@ func TestSyntheticD64(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(img), int64(len(img)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if !bytes.Equal(sink.files["HELLO.prg"], want) {
-		t.Fatalf("mismatch: got %v", sink.files)
+	if !bytes.Equal(sink.Files["HELLO.prg"], want) {
+		t.Fatalf("mismatch: got %v", sink.Files)
 	}
 }
 
@@ -95,7 +79,7 @@ func TestSembianceD64(t *testing.T) {
 			continue
 		}
 		probed++
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{}); err != nil {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue

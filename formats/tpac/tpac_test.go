@@ -3,24 +3,11 @@ package tpac
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildTestTPAC() []byte {
 	var b bytes.Buffer
@@ -62,14 +49,14 @@ func TestTPACRoundTrip(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if string(sink.files["HELLO.TXT"]) != "Hello Tim Gordon TPAC 1.7!\n" {
-		t.Errorf("HELLO.TXT = %q", sink.files["HELLO.TXT"])
+	if string(sink.Files["HELLO.TXT"]) != "Hello Tim Gordon TPAC 1.7!\n" {
+		t.Errorf("HELLO.TXT = %q", sink.Files["HELLO.TXT"])
 	}
-	if !bytes.Equal(sink.files["DATA.BIN"], []byte{0, 1, 2, 3, 4, 5, 6, 7}) {
+	if !bytes.Equal(sink.Files["DATA.BIN"], []byte{0, 1, 2, 3, 4, 5, 6, 7}) {
 		t.Errorf("DATA.BIN mismatch")
 	}
 }

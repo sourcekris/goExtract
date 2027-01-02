@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sourcekris/goExtract/internal/testutil"
+	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -41,12 +42,12 @@ func TestBinSCIIProbeListExtract(t *testing.T) {
 	hdrRaw[21] = byte(len(want))
 	hdrRaw[22] = byte(len(want) >> 8)
 	hdrRaw[23] = byte(len(want) >> 16)
-	binary.LittleEndian.PutUint16(hdrRaw[24:26], crc16XMODEM(0, hdrRaw[:24]))
+	binary.LittleEndian.PutUint16(hdrRaw[24:26], crc16.ChecksumXMODEM(hdrRaw[:24]))
 
 	var dataBlock [48]byte
 	copy(dataBlock[:], want)
 	var crcRaw [3]byte
-	binary.LittleEndian.PutUint16(crcRaw[:2], crc16XMODEM(0, dataBlock[:]))
+	binary.LittleEndian.PutUint16(crcRaw[:2], crc16.ChecksumXMODEM(dataBlock[:]))
 
 	var doc strings.Builder
 	doc.WriteString("From: apple2@example.org\n\n")

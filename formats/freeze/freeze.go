@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -103,14 +101,7 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func outputName(sourceName string) string {
-	base := filepath.Base(sourceName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "melted.bin"
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".f") && len(base) > 2 {
-		return base[:len(base)-2]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(sourceName, []string{".f"}, "melted.bin")
 }
 
 func (f *Format) List(r io.ReaderAt, size int64, opts format.ExtractOptions) ([]format.Entry, error) {

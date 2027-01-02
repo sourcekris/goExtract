@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -307,17 +305,7 @@ func decodeFromReader(r io.Reader, dst io.Writer, maxOut int64) (int64, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "output.bin"
-	}
-	if strings.HasSuffix(base, ".C") && len(base) > 2 {
-		return base[:len(base)-2]
-	}
-	if strings.HasSuffix(strings.ToLower(base), ".c") && len(base) > 2 {
-		return base[:len(base)-2]
-	}
-	return base + ".out"
+	return format.DeriveStreamName(origName, []string{".c"}, "output.bin")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

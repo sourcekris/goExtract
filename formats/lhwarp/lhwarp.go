@@ -9,8 +9,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/codec/bitreader"
@@ -335,15 +333,7 @@ func decodeCyl(comp []byte, ce cylEntry) ([]byte, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.adf"
-	}
-	low := strings.ToLower(base)
-	if strings.HasSuffix(low, ".lhw") && len(base) > 4 {
-		return base[:len(base)-4] + ".adf"
-	}
-	return base + ".adf"
+	return format.DeriveImageName(origName, []string{".lhw"}, ".adf", "disk.adf")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

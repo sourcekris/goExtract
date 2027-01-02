@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/codec/crc16"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
@@ -131,19 +132,7 @@ func isPrintableDOSPath(b []byte) bool {
 }
 
 func dosDateTime(dosDate, dosTime uint16) time.Time {
-	if dosDate == 0 && dosTime == 0 {
-		return time.Time{}
-	}
-	year := int((dosDate>>9)&0x7F) + 1980
-	month := time.Month((dosDate >> 5) & 0x0F)
-	day := int(dosDate & 0x1F)
-	hour := int((dosTime >> 11) & 0x1F)
-	minute := int((dosTime >> 5) & 0x3F)
-	sec := int(dosTime&0x1F) * 2
-	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || sec > 59 {
-		return time.Time{}
-	}
-	return time.Date(year, month, day, hour, minute, sec, 0, time.UTC)
+	return archtime.FromDOSParts(dosDate, dosTime)
 }
 
 func readMemberHeader(r io.ReaderAt, size int64, pos int64) (member, int64, bool, error) {

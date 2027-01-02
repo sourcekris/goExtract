@@ -4,28 +4,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
-	"io"
 	"testing"
 	"time"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	if e.IsDir {
-		return nil
-	}
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 type sivaTestItem struct {
 	name    string
@@ -113,17 +97,17 @@ func TestSivaMultiBlockOverrideAndDelete(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("List len = %d, want 2 (obsolete.txt deleted)", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if string(sink.files["hello.txt"]) != "v2 updated hello!\n" {
-		t.Errorf("hello.txt = %q", sink.files["hello.txt"])
+	if string(sink.Files["hello.txt"]) != "v2 updated hello!\n" {
+		t.Errorf("hello.txt = %q", sink.Files["hello.txt"])
 	}
-	if string(sink.files["sub/deep.txt"]) != "nested siva file\n" {
-		t.Errorf("sub/deep.txt = %q", sink.files["sub/deep.txt"])
+	if string(sink.Files["sub/deep.txt"]) != "nested siva file\n" {
+		t.Errorf("sub/deep.txt = %q", sink.Files["sub/deep.txt"])
 	}
-	if _, exists := sink.files["obsolete.txt"]; exists {
+	if _, exists := sink.Files["obsolete.txt"]; exists {
 		t.Errorf("deleted file should not be extracted")
 	}
 }

@@ -7,8 +7,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
 	"github.com/sourcekris/goExtract/pkg/format"
@@ -178,15 +176,7 @@ func parseSTX(r io.ReaderAt, size int64) (*parsedImage, error) {
 }
 
 func outputName(origName string) string {
-	base := filepath.Base(origName)
-	if base == "" || base == "." || base == "/" || base == `\` {
-		return "disk.st"
-	}
-	low := strings.ToLower(base)
-	if strings.HasSuffix(low, ".stx") && len(base) > 4 {
-		return base[:len(base)-4] + ".st"
-	}
-	return base + ".st"
+	return format.DeriveImageName(origName, []string{".stx"}, ".st", "disk.st")
 }
 
 func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {

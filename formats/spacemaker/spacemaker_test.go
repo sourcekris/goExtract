@@ -3,29 +3,13 @@ package spacemaker
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	if m.files == nil {
-		m.files = make(map[string][]byte)
-	}
-	m.files[e.Name] = data
-	return nil
-}
 
 // buildSyntheticSpacemakerCOM constructs a minimal valid v1.06 Spacemaker COM file
 // unpacking to 32 bytes (25-byte preamble + 7 uncompressed bytes).
@@ -71,12 +55,12 @@ func TestSyntheticSpacemaker(t *testing.T) {
 	if pr.Confidence != format.ConfidenceExact {
 		t.Fatalf("Probe confidence = %v", pr.Confidence)
 	}
-	sink := &memSink{}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(arch), int64(len(arch)), sink, format.ExtractOptions{OriginalName: "demo.com"}); err != nil {
 		t.Fatalf("Extract failed: %v", err)
 	}
-	if !bytes.Equal(sink.files["demo.unpacked.com"], want) {
-		t.Fatalf("mismatch: got %q, want %q", sink.files["demo.unpacked.com"], want)
+	if !bytes.Equal(sink.Files["demo.unpacked.com"], want) {
+		t.Fatalf("mismatch: got %q, want %q", sink.Files["demo.unpacked.com"], want)
 	}
 }
 
@@ -101,7 +85,7 @@ func TestSembianceSpacemaker(t *testing.T) {
 			t.Errorf("%s: Probe confidence = %v", de.Name(), pr.Confidence)
 			continue
 		}
-		sink := &memSink{}
+		sink := testutil.NewMemorySink()
 		if err := f.Extract(bytes.NewReader(data), int64(len(data)), sink, format.ExtractOptions{OriginalName: de.Name()}); err != nil {
 			t.Errorf("%s: Extract failed: %v", de.Name(), err)
 			continue

@@ -3,24 +3,11 @@ package hmm
 import (
 	"bytes"
 	"encoding/binary"
-	"io"
 	"testing"
 
+	"github.com/sourcekris/goExtract/internal/testutil"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
-
-type memSink struct {
-	files map[string][]byte
-}
-
-func (m *memSink) WriteEntry(e format.Entry, r io.Reader) error {
-	b, err := io.ReadAll(r)
-	if err != nil {
-		return err
-	}
-	m.files[e.Name] = b
-	return nil
-}
 
 func buildTestHMM() []byte {
 	type rec struct {
@@ -84,13 +71,13 @@ func TestHMMRoundTrip(t *testing.T) {
 	if len(entries) != 3 {
 		t.Fatalf("List len = %d, want 3", len(entries))
 	}
-	sink := &memSink{files: map[string][]byte{}}
+	sink := testutil.NewMemorySink()
 	if err := f.Extract(bytes.NewReader(raw), int64(len(raw)), sink, format.ExtractOptions{}); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	if string(sink.files["assets/alpha.txt"]) != "Alpha HMM payload!\n" ||
-		string(sink.files["assets/beta.txt"]) != "Beta HMM payload with shared prefix!\n" ||
-		string(sink.files["readme.txt"]) != "Root readme.\n" {
-		t.Fatalf("extracted mismatch: %+v", sink.files)
+	if string(sink.Files["assets/alpha.txt"]) != "Alpha HMM payload!\n" ||
+		string(sink.Files["assets/beta.txt"]) != "Beta HMM payload with shared prefix!\n" ||
+		string(sink.Files["readme.txt"]) != "Root readme.\n" {
+		t.Fatalf("extracted mismatch: %+v", sink.Files)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/sourcekris/goExtract/pkg/archiveutil"
+	"github.com/sourcekris/goExtract/pkg/codec/archtime"
 	"github.com/sourcekris/goExtract/pkg/format"
 )
 
@@ -123,15 +124,11 @@ func (f *Format) Probe(r io.ReaderAt, size int64) format.ProbeResult {
 }
 
 func amigaTime(buf []byte) time.Time {
-	days := int64(binary.BigEndian.Uint32(buf[0:4]))
-	mins := int64(binary.BigEndian.Uint32(buf[4:8]))
-	ticks := int64(binary.BigEndian.Uint32(buf[8:12]))
-	if days == 0 {
-		return time.Time{}
-	}
-	// Epoch 1978-01-01 00:00:00 UTC
-	unixSec := int64((6*365+2*366)*86400) + days*86400 + mins*60 + ticks/50
-	return time.Unix(unixSec, (ticks%50)*20_000_000).UTC()
+	return archtime.FromAmiga1978(
+		binary.BigEndian.Uint32(buf[0:4]),
+		binary.BigEndian.Uint32(buf[4:8]),
+		binary.BigEndian.Uint32(buf[8:12]),
+	)
 }
 
 type adfEntry struct {
